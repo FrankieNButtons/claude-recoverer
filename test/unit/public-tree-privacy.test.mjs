@@ -46,9 +46,12 @@ test("public source does not contain the local username", async () => {
   const localUsername = basename(homedir());
   const localHome = homedir();
   const localTemporaryPrefix = ["", "var", "folders", ""].join("/");
+  const genericAutomationUsernames = new Set(["root", "runner", "runneradmin"]);
   for (const path of await publicFiles()) {
     const content = await readFile(path, "utf8");
-    assert.equal(content.includes(localUsername), false, path);
+    if (!genericAutomationUsernames.has(localUsername.toLowerCase())) {
+      assert.equal(content.includes(localUsername), false, path);
+    }
     assert.equal(content.includes(localHome), false, path);
     assert.equal(content.includes(localTemporaryPrefix), false, path);
   }
