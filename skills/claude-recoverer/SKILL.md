@@ -53,11 +53,13 @@ Do not claim cross-software import support. The current release targets Claude a
 1. Start with read-only discovery: `doctor`, `inventory`, `list`, or `validate`.
 2. Identify the exact source, destination, selections, and expected package kind.
 3. Validate source data before packaging or importing.
-4. Build and validate a recovery package before changing Cowork.
-5. Treat package construction and Cowork import as separate authorizations. Do not import merely because the user asked to build a package.
-6. Before import, require Claude Desktop to be quit and preserve a recoverable backup of existing Cowork state.
-7. Avoid `--force` unless the user selected the exact replaceable destination.
-8. Verify the result with inventory, validation, hashes, and an idempotence check appropriate to the workflow.
+4. Resolve `--projects` before online membership. Keep `--concurrency` for downloads and use `--membership-concurrency` only for membership.
+5. Default account rescue to `--membership-policy strict`. Use `best-effort` or `offline` only when the user accepts an incomplete package; never classify unknown membership as standalone.
+6. Build and validate a recovery package before changing Cowork. Treat `ok` as structural validity and `complete` as data completeness. Allow a structurally valid incomplete account package to be archived by default; use the explicit strict flags in [package-inspection.md](references/package-inspection.md) only when the user requires them.
+7. Treat package construction and Cowork import as separate authorizations. Do not import merely because the user asked to build a package.
+8. Before import, require Claude Desktop to be quit and preserve a recoverable backup of existing Cowork state.
+9. Avoid `--force` unless the user selected the exact replaceable destination.
+10. Verify the result with inventory, validation, hashes, and an idempotence check appropriate to the workflow.
 
 Never hand-edit Cowork JSONL or `spaces.json` when a supported CLI workflow can perform the operation.
 
@@ -65,21 +67,23 @@ Never hand-edit Cowork JSONL or `spaces.json` when a supported CLI workflow can 
 
 Follow [authentication.md](references/authentication.md). Never handle credential plaintext. Keep the user's explicitly selected AuthProvider on every subsequent online command; never silently discover, select, or replace a provider.
 
+Resolve the Organization automatically before asking the user. Apply this order: explicit UUID, strict official export directory/parent/ZIP naming, the selected authenticated Provider, then trusted recovery metadata or Claude API URLs. A missing UUID in export JSON or a non-matching directory name is not a reason to ask immediately. Request an Organization only after every reliable source fails or remains ambiguous.
+
 ## Request only necessary inputs
 
-- Account rescue: official export directory, package destination, selection, and browser availability. Request organization ID or profile overrides only when they cannot be inferred or defaults fail.
+- Account rescue: official export directory, package destination, selection, and browser availability. Request an Organization only after automatic resolution returns `ORGANIZATION_ID_REQUIRED` or `ORGANIZATION_SELECTION_REQUIRED`.
 - Complete Project restoration: official export directory, exact Project names/UUIDs, one account-package destination, Cowork target paths, and browser availability when binary Project knowledge files must be recovered. Project context is embedded in the account package; do not create an unrelated second package unless performing a repair.
 - Cowork backup: selection, package destination, and Project-file policy. Default to `safe`.
 - Cowork import: package path, selection, target Project root, and permission to modify the exact Cowork installation.
-- Single output: organization ID, conversation/path metadata or export plus file UUID, destination, and browser availability.
+- Single output: conversation/path metadata or export plus file UUID, destination, and browser availability. Request an Organization only if automatic resolution requires it.
 
 Local Cowork backup and import do not require an account, cloud sync, organization ID, browser access, or Cookies.
 
-In version 0.2.0, `account inventory` and `account prepare` require an explicitly
-selected authenticated Provider. When only an official export is available,
-limit the workflow to source inspection and preservation; do not claim that the
-current CLI built a complete account package. A login without an export supports
-only known-resource recovery, such as a single output with sufficient metadata.
+`account inventory` and `account prepare` require an explicitly selected Provider
+for `strict` and `best-effort`. `offline` must not create a Provider or access the
+network; it preserves official-export evidence with `complete: false`. A login
+without an export supports only known-resource recovery, such as a single output
+with sufficient metadata.
 
 ## Report the result
 
@@ -90,6 +94,8 @@ Report:
 - Project, conversation, transcript, upload, output, Project-file, Project-document, and Project-knowledge-file counts when available;
 - Project context status for description, instructions, memory, and knowledge files;
 - `complete` and `activeComplete` separately for account packages;
+- `originalOutputsComplete`, `recoveryOutputsComplete`, and mutually exclusive output terminal counts;
+- `projectContextsComplete` and Project context terminal counts;
 - all unavailable or reconstructed outputs without presenting them as original binaries;
 - imported versus already-existing sessions;
 - backup location and rollback status for Cowork mutations;

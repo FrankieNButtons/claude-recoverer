@@ -40,11 +40,15 @@ test("Project context captures, plans, applies, backs up, and verifies", async (
   const temporary = await mkdtemp(
     join(tmpdir(), "claude-recoverer-project-context-"),
   );
-  const exportDir = join(
+  const sourceExportDir = join(
     process.cwd(),
     "testdata",
     "sanitized",
     "account-export",
+  );
+  const exportDir = join(
+    temporary,
+    `data-${organizationId}-synthetic`,
   );
   const context = join(temporary, "context", projectId);
   const coworkRoot = join(temporary, "cowork");
@@ -55,13 +59,12 @@ test("Project context captures, plans, applies, backs up, and verifies", async (
   const knowledgePath = join(projectRoot, "synthetic-knowledge.md");
 
   try {
+    await cp(sourceExportDir, exportDir, { recursive: true });
     const captured = run([
       "project",
       "context-capture",
       "--export-dir",
       exportDir,
-      "--organization-id",
-      organizationId,
       "--project-id",
       projectId,
       "--out-dir",
@@ -69,6 +72,8 @@ test("Project context captures, plans, applies, backs up, and verifies", async (
       "--offline",
     ]);
     assert.equal(captured.ok, true);
+    assert.equal(captured.organizationId, organizationId);
+    assert.equal(captured.organizationSource, "export-directory");
     assert.equal(captured.projectName, "Synthetic Project");
     assert.equal(captured.memoryPresent, true);
     assert.equal(captured.instructionsPresent, true);
@@ -287,6 +292,7 @@ test("Project context captures, plans, applies, backs up, and verifies", async (
         activeRecoveryComplete: true,
         outputDownloadsComplete: true,
         projectContextsComplete: true,
+        membershipEvidence: "authenticated-project-conversations-endpoints",
         projects: [
           {
             sourceProjectUuid: projectId,

@@ -7,7 +7,6 @@ This compatibility workflow prepares one Claude web Project as a normalized bund
 ```bash
 claude-recoverer project prepare \
   --auth-provider PROVIDER-ID \
-  --organization-id ORGANIZATION-UUID \
   --project-id PROJECT-UUID \
   --export-dir /absolute/export-directory \
   --bundle-dir /absolute/project-bundle

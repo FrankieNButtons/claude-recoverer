@@ -21,7 +21,6 @@ Never substitute extracted text for the original binary. Validate file signature
 
    ```bash
    node "$CLI" output \
-     --organization-id UUID \
      --export-json /absolute/conversations.json \
      --file-uuid UUID \
      --out /absolute/original-name.docx \
@@ -37,7 +36,6 @@ Direct path form:
 ```bash
 node "$CLI" output \
   --auth-provider PROVIDER-ID \
-  --organization-id UUID \
   --conversation-id UUID \
   --remote-path /mnt/user-data/outputs/exact-name.docx \
   --out /absolute/exact-name.docx
@@ -45,4 +43,10 @@ node "$CLI" output \
 
 The UUID identifies the exported resource metadata; the original binary download endpoint is derived from the conversation and exact output path. Do not assume `/files/{uuid}/contents` returns the original binary.
 
-If the endpoint returns an unavailable status, record the exact failure. Do not fabricate the binary. Generator replay is experimental and must be reported as reconstructed provenance, never as an original download.
+If the endpoint returns 404, 410, or another unavailable status, record the
+asset as `missing`, `failed`, or `blocked`. This is incomplete data, not a
+structural package error. Do not fabricate the binary. Importers copy only
+already validated `downloaded` or `reconstructed` assets and never replay an
+exported `create_file` operation during import. A separately produced
+reconstructed asset must retain reconstructed provenance and never count as an
+original download.

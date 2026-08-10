@@ -39,7 +39,7 @@ test("Skill release ZIP contains only a self-contained public runtime", async ()
     );
     assert.deepEqual(runtimePackage, {
       name: "claude-recoverer-skill-runtime",
-      version: "0.2.0",
+      version: "0.2.1-beta.1",
       private: true,
       type: "module",
       engines: { node: ">=20" },

@@ -15,9 +15,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   authProviderOptionsFromArgs,
-  authorizeClaudeSession,
 } from "../src/auth/registry.mjs";
+import { authorizeOrganizationSession } from "../src/auth/organization-session.mjs";
 import { ClaudeApiClient } from "../src/claude/api-client.mjs";
+import {
+  requireOrganizationId,
+  resolveOrganizationId,
+} from "../src/claude/organization-resolver.mjs";
 import {
   projectConversationsEndpoint,
   projectDocsEndpoint,
@@ -48,7 +52,11 @@ Online authentication:
   --edge-binary PATH          Deprecated custom Chromium compatibility input
 
 Other:
-  --organization-id UUID      Optional; inferred from data-UUID-* directory
+  --organization-id UUID      Optional highest-priority override
+  --export-zip PATH           Original export ZIP name as trusted evidence
+  --known-resource-url URL    Trusted claude.ai API URL; repeatable
+  --recovery-manifest PATH    Existing recovery Manifest; repeatable
+  --metadata-file PATH        Supported local metadata; repeatable
   --timeout-ms NUMBER         Default: 30000
   --delete-cookie-file-after-use
   --offline
@@ -67,10 +75,14 @@ function parseArgs(argv) {
     edgeUserDataDir: null,
     edgeProfile: null,
     edgeBinary: null,
+    knownResourceUrls: [],
+    recoveryManifestPaths: [],
+    metadataPaths: [],
   };
   const values = new Map([
     ["--export-dir", "exportDir"],
     ["--organization-id", "organizationId"],
+    ["--export-zip", "exportArchivePath"],
     ["--project-id", "projectId"],
     ["--out-dir", "outDir"],
     ["--auth-provider", "authProvider"],
@@ -83,6 +95,20 @@ function parseArgs(argv) {
   ]);
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
+    const repeatedProperty = new Map([
+      ["--known-resource-url", "knownResourceUrls"],
+      ["--recovery-manifest", "recoveryManifestPaths"],
+      ["--metadata-file", "metadataPaths"],
+    ]).get(argument);
+    if (repeatedProperty) {
+      const value = argv[index + 1];
+      if (!value || value.startsWith("--")) {
+        throw new Error(`Missing value for ${argument}`);
+      }
+      options[repeatedProperty].push(value);
+      index += 1;
+      continue;
+    }
     if (argument === "--help" || argument === "-h") return { help: true };
     if (argument === "--offline") {
       options.offline = true;
@@ -112,11 +138,14 @@ function parseArgs(argv) {
     "exportDir",
     "outDir",
     "cookieFile",
+    "exportArchivePath",
     "edgeUserDataDir",
     "edgeBinary",
   ]) {
     if (options[property]) options[property] = resolve(options[property]);
   }
+  options.recoveryManifestPaths = options.recoveryManifestPaths.map(resolve);
+  options.metadataPaths = options.metadataPaths.map(resolve);
   for (const [property, flag] of [
     ["exportDir", "--export-dir"],
     ["projectId", "--project-id"],
@@ -124,14 +153,8 @@ function parseArgs(argv) {
   ]) {
     if (!options[property]) throw new Error(`Missing ${flag}`);
   }
-  if (!options.organizationId) {
-    const match = basename(options.exportDir).match(
-      /^data-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-/i,
-    );
-    options.organizationId = match?.[1] ?? null;
-  }
-  if (!options.organizationId) {
-    throw new Error("Could not infer organization UUID; provide --organization-id");
+  if (options.organizationId) {
+    options.organizationId = requireOrganizationId(options.organizationId);
   }
   options.timeoutMs = Number(options.timeoutMs);
   if (!Number.isFinite(options.timeoutMs) || options.timeoutMs < 1000) {
@@ -413,6 +436,10 @@ export async function runProbe(options) {
     schemaVersion: 1,
     bundleType: "claude-project-context",
     organizationId: options.organizationId,
+    organizationSource:
+      options.organizationResolution?.source ?? "explicit",
+    organizationDiagnostics:
+      options.organizationResolution?.diagnostics ?? { warnings: [] },
     projectId: options.projectId,
     projectName: project.name ?? "",
     description: project.description ?? "",
@@ -445,6 +472,9 @@ export async function runProbe(options) {
   return {
     ok: true,
     outDir: options.outDir,
+    organizationId: options.organizationId,
+    organizationSource:
+      options.organizationResolution?.source ?? "explicit",
     projectName: manifest.projectName,
     memoryPresent: manifest.memory.present,
     instructionsPresent: manifest.instructions.present,
@@ -465,11 +495,33 @@ async function main() {
       return;
     }
     if (!options.offline) {
-      authorized = await authorizeClaudeSession(
-        authProviderOptionsFromArgs(options),
-      );
+      authorized = await authorizeOrganizationSession({
+        auth: authProviderOptionsFromArgs(options),
+        resolver: {
+          explicitOrganizationId: options.organizationId,
+          exportPath: options.exportDir,
+          exportArchivePath: options.exportArchivePath,
+          projectIds: [options.projectId],
+          knownResourceUrls: options.knownResourceUrls,
+          recoveryManifestPaths: options.recoveryManifestPaths,
+          metadataPaths: options.metadataPaths,
+          timeoutMs: options.timeoutMs,
+        },
+      });
       options.session = authorized.session;
+      options.organizationResolution = authorized.organizationResolution;
+    } else {
+      options.organizationResolution = await resolveOrganizationId({
+        explicitOrganizationId: options.organizationId,
+        exportPath: options.exportDir,
+        exportArchivePath: options.exportArchivePath,
+        knownResourceUrls: options.knownResourceUrls,
+        recoveryManifestPaths: options.recoveryManifestPaths,
+        metadataPaths: options.metadataPaths,
+        timeoutMs: options.timeoutMs,
+      });
     }
+    options.organizationId = options.organizationResolution.organizationId;
     const result = await runProbe(options);
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } catch (error) {

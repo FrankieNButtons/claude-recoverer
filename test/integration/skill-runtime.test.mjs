@@ -4,6 +4,7 @@ import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 function run(args) {
   return spawnSync(process.execPath, args, {
@@ -20,6 +21,27 @@ test("Skill bundled runtime is self-contained and passes sandbox self-test", asy
   const report = JSON.parse(verify.stdout);
   assert.equal(report.status, "ok");
   assert.equal(report.failures.length, 0);
+  const resolverPath = join("src", "claude", "organization-resolver.mjs");
+  const [repositoryResolver, runtimeResolver] = await Promise.all([
+    import(pathToFileURL(join(process.cwd(), resolverPath)).href),
+    import(
+      `${pathToFileURL(join(
+        process.cwd(),
+        "skills",
+        "claude-recoverer",
+        "runtime",
+        resolverPath,
+      )).href}?runtime-parity=${Date.now()}`
+    ),
+  ]);
+  const organizationId = "11111111-1111-4111-8111-111111111111";
+  const resolverInput = {
+    exportPath: `/synthetic/data-${organizationId}-bundle`,
+  };
+  assert.deepEqual(
+    await runtimeResolver.resolveOrganizationId(resolverInput),
+    await repositoryResolver.resolveOrganizationId(resolverInput),
+  );
   const temporary = await mkdtemp(join(tmpdir(), "claude-recoverer-skill-"));
   const copiedSkill = join(temporary, "claude-recoverer");
   try {
@@ -48,7 +70,7 @@ test("Skill bundled runtime is self-contained and passes sandbox self-test", asy
         "utf8",
       ),
     );
-    assert.equal(manifest.version, "0.2.0");
+    assert.equal(manifest.version, "0.2.1-beta.1");
     assert.ok(manifest.files.length > 0);
   } finally {
     await rm(temporary, { recursive: true, force: true });

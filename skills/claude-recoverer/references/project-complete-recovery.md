@@ -22,7 +22,6 @@ The account manifest links each Project to its embedded context through `context
    ```bash
    node "$CLI" account prepare \
      --auth-provider PROVIDER-ID \
-     --organization-id UUID \
      --export-dir /absolute/export \
      --bundle-dir /absolute/account-package \
      --projects UUID-or-exact-name,... \

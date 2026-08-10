@@ -8,6 +8,7 @@ import { CookieFileAuthProvider } from "../../src/auth/providers/cookie-file.mjs
 import { chromiumBrowserDefinitions } from "../../src/auth/providers/chromium-profile.mjs";
 import { sanitizeUrl } from "../../src/core/errors.mjs";
 import { createWebSocket } from "../../src/auth/websocket.mjs";
+import { authorizeOrganizationSession } from "../../src/auth/organization-session.mjs";
 
 test("Cookie-file provider keeps values private and deletes only when authorized", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "claude-recoverer-auth-"));
@@ -68,6 +69,113 @@ test("Cookie-file provider rejects unrelated domains", async () => {
       provider.authorize(),
       (error) => error.code === "COOKIE_FILE_DOMAIN_REJECTED",
     );
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("authenticated verification returns only safe Organization identity fields", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-recoverer-auth-"));
+  const cookiePath = join(temporary, "cookies.json");
+  const organizationId = "11111111-1111-4111-8111-111111111111";
+  try {
+    await writeFile(
+      cookiePath,
+      JSON.stringify({
+        cookies: [{
+          domain: ".claude.ai",
+          path: "/",
+          secure: true,
+          name: "synthetic-session",
+          value: "synthetic-secret-value",
+        }],
+      }),
+      { mode: 0o600 },
+    );
+    const session = await new CookieFileAuthProvider({
+      path: cookiePath,
+    }).authorize();
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => new Response(
+        JSON.stringify([{
+          uuid: organizationId,
+          name: "Synthetic Organization",
+          private_field: "must-not-be-returned",
+        }]),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      );
+      const verification = await session.verifyAccess();
+      assert.deepEqual(verification.organizations, [{
+        organizationId,
+        name: "Synthetic Organization",
+      }]);
+      assert.doesNotMatch(JSON.stringify(verification), /private_field|synthetic-secret/);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await session.close();
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("one selected Provider discovers and verifies a renamed export Organization", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-recoverer-auth-"));
+  const cookiePath = join(temporary, "cookies.json");
+  const organizationId = "11111111-1111-4111-8111-111111111111";
+  try {
+    await writeFile(
+      cookiePath,
+      JSON.stringify({
+        cookies: [{
+          domain: ".claude.ai",
+          path: "/",
+          secure: true,
+          name: "synthetic-session",
+          value: "synthetic-secret-value",
+        }],
+      }),
+      { mode: 0o600 },
+    );
+    const requestedPaths = [];
+    const originalFetch = globalThis.fetch;
+    let authorized;
+    try {
+      globalThis.fetch = async (url) => {
+        const path = new URL(url).pathname;
+        requestedPaths.push(path);
+        const value = path === "/api/organizations"
+          ? [{ uuid: organizationId, name: "Synthetic Organization" }]
+          : { uuid: organizationId, name: "Synthetic Organization" };
+        return new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      };
+      authorized = await authorizeOrganizationSession({
+        auth: {
+          providerId: "cookie-file",
+          cookieFile: cookiePath,
+        },
+        resolver: { exportPath: "/synthetic/ordinary-export-name" },
+      });
+      assert.equal(
+        authorized.organizationResolution.organizationId,
+        organizationId,
+      );
+      assert.equal(
+        authorized.organizationResolution.source,
+        "authenticated-api",
+      );
+      assert.deepEqual(requestedPaths, ["/api/organizations"]);
+    } finally {
+      await authorized?.session.close();
+      globalThis.fetch = originalFetch;
+    }
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

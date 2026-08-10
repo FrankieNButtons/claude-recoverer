@@ -95,43 +95,52 @@ async function selectedProvider(options) {
 }
 
 export async function authorizeClaudeSession(options = {}) {
-  const provider = await selectedProvider(options);
-  const session = await provider.authorize({
-    timeoutMs: options.timeoutMs,
-    userAgent: options.userAgent,
-  });
+  const authorized = await openClaudeSession(options);
+  const { session } = authorized;
   try {
     const verification = await session.verifyAccess({
       organizationId: options.organizationId,
       timeoutMs: options.timeoutMs,
     });
-    const providerDescriptor = publicDescriptor(provider);
     return {
-      session,
+      ...authorized,
+      provider: { ...authorized.provider, state: "authenticated" },
       verification,
-      provider: {
-        ...providerDescriptor,
-        state: "authenticated",
-        ...(session.provider.browser
-          ? { browser: session.provider.browser }
-          : {}),
-        ...(typeof session.provider.permissionsRestrictive === "boolean"
-          ? {
-              diagnostics: {
-                permissionsRestrictive:
-                  session.provider.permissionsRestrictive,
-                recommendation: session.provider.permissionsRestrictive
-                  ? null
-                  : "Restrict the Cookie file to the current user",
-              },
-            }
-          : {}),
-      },
     };
   } catch (error) {
     await session.close();
     throw error;
   }
+}
+
+export async function openClaudeSession(options = {}) {
+  const provider = await selectedProvider(options);
+  const session = await provider.authorize({
+    timeoutMs: options.timeoutMs,
+    userAgent: options.userAgent,
+  });
+  const providerDescriptor = publicDescriptor(provider);
+  return {
+    session,
+    provider: {
+      ...providerDescriptor,
+      state: "available",
+      ...(session.provider.browser
+        ? { browser: session.provider.browser }
+        : {}),
+      ...(typeof session.provider.permissionsRestrictive === "boolean"
+        ? {
+            diagnostics: {
+              permissionsRestrictive:
+                session.provider.permissionsRestrictive,
+              recommendation: session.provider.permissionsRestrictive
+                ? null
+                : "Restrict the Cookie file to the current user",
+            },
+          }
+        : {}),
+    },
+  };
 }
 
 export function authProviderOptionsFromArgs(options) {

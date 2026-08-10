@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-6366f1">
+  <img alt="Version 0.2.1 beta 1" src="https://img.shields.io/badge/version-0.2.1--beta.1-6366f1">
   <img alt="Node.js 20 or newer" src="https://img.shields.io/badge/Node.js-%E2%89%A520-22c55e">
   <img alt="CLI and Agent Skill" src="https://img.shields.io/badge/interface-CLI%20%2B%20Agent%20Skill-06b6d4">
   <img alt="Experimental" src="https://img.shields.io/badge/status-experimental-f59e0b">
@@ -34,7 +34,7 @@ The best currently known recovery condition is:
 1. an official full-account export is available; and
 2. a signed-in browser can still open Claude account pages, view conversations or Projects, and download files, even though prompts fail with `Your Organization has been disabled`.
 
-An export alone is still a valuable preserved source, but version 0.2.0 requires
+An export alone is still a valuable preserved source, but version 0.2.1-beta.1 requires
 an explicitly selected authentication provider to inventory membership and build
 the full account package. Login-only rescue is limited to known resources with
 sufficient identifiers and paths. These limitations are kept explicit rather
@@ -174,7 +174,7 @@ npm run verify:skill
 npm run release:skill
 ```
 
-`release:skill` produces `dist/claude-recoverer-skill-v0.2.0.zip` and a
+`release:skill` produces `dist/claude-recoverer-skill-v0.2.1-beta.1.zip` and a
 matching `.sha256` file. It rebuilds the hashed runtime, rejects local metadata,
 extracts the finished archive into an isolated temporary directory, and runs the
 Skill self-test before reporting success.

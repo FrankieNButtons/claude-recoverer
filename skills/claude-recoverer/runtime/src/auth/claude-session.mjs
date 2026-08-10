@@ -2,6 +2,17 @@ import {
   RecoveryError,
   sanitizeUrl,
 } from "../core/errors.mjs";
+import {
+  normalizeOrganizations,
+  requireOrganizationId,
+} from "../claude/organization-resolver.mjs";
+import {
+  organizationsEndpoint,
+} from "../claude/endpoints.mjs";
+import {
+  RequestTransportError,
+  runRequestWithRetry,
+} from "../core/request-retry.mjs";
 
 const sessionFactoryToken = Symbol("ClaudeSessionFactory");
 
@@ -9,6 +20,10 @@ export class ClaudeSession {
   #cookieHeader;
   #userAgent;
   #cleanup;
+  #fetch;
+  #retryPolicy;
+  #readinessPromise = null;
+  #readinessResult = null;
   #closed = false;
   #successfulUse = false;
 
@@ -19,6 +34,12 @@ export class ClaudeSession {
     this.#cookieHeader = options.cookieHeader;
     this.#userAgent = options.userAgent;
     this.#cleanup = options.cleanup ?? (async () => {});
+    this.#fetch = options.fetch ?? ((...args) => globalThis.fetch(...args));
+    this.#retryPolicy = {
+      clock: options.retryPolicy?.clock,
+      sleep: options.retryPolicy?.sleep,
+      random: options.retryPolicy?.random,
+    };
     this.provider = Object.freeze({ ...options.provider });
     this.timeoutMs = options.timeoutMs ?? 30000;
   }
@@ -61,22 +82,51 @@ export class ClaudeSession {
     suppliedHeaders.set("Cookie", this.#cookieHeader);
     suppliedHeaders.set("User-Agent", this.#userAgent);
     if (options.referer) suppliedHeaders.set("Referer", options.referer);
-    let response;
+    const method = String(options.method ?? "GET").toUpperCase();
+    let retried;
     try {
-      response = await fetch(url, {
-        method: options.method ?? "GET",
-        body: options.body,
-        redirect: options.redirect ?? "follow",
-        headers: suppliedHeaders,
-        signal: AbortSignal.timeout(options.timeoutMs ?? this.timeoutMs),
+      retried = await runRequestWithRetry({
+        method,
+        maxAttempts: options.maxAttempts ?? 3,
+        totalTimeoutMs: options.totalTimeoutMs ?? options.timeoutMs ?? this.timeoutMs,
+        perAttemptTimeoutMs: options.perAttemptTimeoutMs ?? 10000,
+        ...this.#retryPolicy,
+        operation: async ({ timeoutMs }) => {
+          const response = await this.#fetch(url, {
+            method,
+            body: options.body,
+            redirect: options.redirect ?? "follow",
+            headers: suppliedHeaders,
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (!response.ok) return { response, bytes: Buffer.alloc(0) };
+          const bytes = Buffer.from(await response.arrayBuffer());
+          return { response, bytes };
+        },
       });
     } catch (error) {
+      const transport = error instanceof RequestTransportError
+        ? error
+        : new RequestTransportError({
+            cause: error,
+            causeCode: "UNKNOWN_TRANSPORT_ERROR",
+            attempts: 1,
+          });
       throw new RecoveryError(
         `Authenticated request failed for ${sanitizeUrl(url)}`,
-        { code: "CLAUDE_REQUEST_FAILED", cause: error },
+        {
+          code: "CLAUDE_REQUEST_FAILED",
+          cause: transport,
+          diagnostics: {
+            causeCode: transport.causeCode,
+            attempts: transport.attempts,
+            phase: options.phase ?? "request",
+            resourceType: options.resourceType ?? "claude-api",
+          },
+        },
       );
     }
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const { response, bytes } = retried.value;
     if (!response.ok) {
       throw new RecoveryError(
         `Claude returned HTTP ${response.status} for ${sanitizeUrl(url)}`,
@@ -86,6 +136,11 @@ export class ClaudeSession {
             : "failed",
           code: "CLAUDE_HTTP_ERROR",
           httpStatus: response.status,
+          diagnostics: {
+            attempts: 1,
+            phase: options.phase ?? "request",
+            resourceType: options.resourceType ?? "claude-api",
+          },
         },
       );
     }
@@ -95,16 +150,24 @@ export class ClaudeSession {
       status: response.status,
       headers: response.headers,
       url: sanitizeUrl(response.url || url),
+      attempts: retried.attempts,
     };
   }
 
   async requestJson(url, options = {}) {
+    return (await this.requestJsonResult(url, options)).value;
+  }
+
+  async requestJsonResult(url, options = {}) {
     const result = await this.requestBytes(url, {
       ...options,
       headers: { Accept: "application/json", ...(options.headers ?? {}) },
     });
     try {
-      return JSON.parse(result.bytes.toString("utf8"));
+      return {
+        ...result,
+        value: JSON.parse(result.bytes.toString("utf8")),
+      };
     } catch (error) {
       throw new RecoveryError(
         `Claude returned invalid JSON for ${sanitizeUrl(url)}`,
@@ -135,26 +198,61 @@ export class ClaudeSession {
       );
     }
     suppliedHeaders.set("Accept", suppliedHeaders.get("Accept") ?? "*/*");
-    let response;
+    const method = String(options.method ?? "GET").toUpperCase();
+    let retried;
     try {
-      response = await fetch(destination, {
-        headers: suppliedHeaders,
-        redirect: options.redirect ?? "follow",
-        signal: AbortSignal.timeout(options.timeoutMs ?? this.timeoutMs),
+      retried = await runRequestWithRetry({
+        method,
+        maxAttempts: options.maxAttempts ?? 3,
+        totalTimeoutMs: options.totalTimeoutMs ?? options.timeoutMs ?? this.timeoutMs,
+        perAttemptTimeoutMs: options.perAttemptTimeoutMs ?? 10000,
+        ...this.#retryPolicy,
+        operation: async ({ timeoutMs }) => {
+          const response = await this.#fetch(destination, {
+            method,
+            headers: suppliedHeaders,
+            redirect: options.redirect ?? "follow",
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          if (!response.ok) return { response, bytes: Buffer.alloc(0) };
+          const bytes = Buffer.from(await response.arrayBuffer());
+          return { response, bytes };
+        },
       });
     } catch (error) {
+      const transport = error instanceof RequestTransportError
+        ? error
+        : new RequestTransportError({
+            cause: error,
+            causeCode: "UNKNOWN_TRANSPORT_ERROR",
+            attempts: 1,
+          });
       throw new RecoveryError(
         `Asset request failed for ${sanitizeUrl(destination)}`,
-        { code: "ASSET_REQUEST_FAILED", cause: error },
+        {
+          code: "ASSET_REQUEST_FAILED",
+          cause: transport,
+          diagnostics: {
+            causeCode: transport.causeCode,
+            attempts: transport.attempts,
+            phase: options.phase ?? "asset-download",
+            resourceType: options.resourceType ?? "remote-asset",
+          },
+        },
       );
     }
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const { response, bytes } = retried.value;
     if (!response.ok) {
       throw new RecoveryError(
         `Asset server returned HTTP ${response.status} for ${sanitizeUrl(destination)}`,
         {
           code: "ASSET_HTTP_ERROR",
           httpStatus: response.status,
+          diagnostics: {
+            attempts: 1,
+            phase: options.phase ?? "asset-download",
+            resourceType: options.resourceType ?? "remote-asset",
+          },
         },
       );
     }
@@ -164,21 +262,62 @@ export class ClaudeSession {
       status: response.status,
       headers: response.headers,
       url: sanitizeUrl(response.url || destination),
+      attempts: retried.attempts,
     };
   }
 
+  async ensureReady(options = {}) {
+    if (this.#readinessResult) return this.#readinessResult;
+    if (this.#readinessPromise) return this.#readinessPromise;
+    this.#readinessPromise = (async () => {
+      const result = await this.requestJsonResult(organizationsEndpoint(), {
+        referer: "https://claude.ai/",
+        totalTimeoutMs: options.totalTimeoutMs ?? options.timeoutMs ?? 15000,
+        perAttemptTimeoutMs: options.perAttemptTimeoutMs ?? 5000,
+        maxAttempts: 3,
+        phase: "readiness",
+        resourceType: "organizations",
+      });
+      const ready = {
+        state: "authenticated",
+        organizations: normalizeOrganizations(result.value),
+        attempts: result.attempts,
+      };
+      this.#readinessResult = ready;
+      return ready;
+    })();
+    try {
+      return await this.#readinessPromise;
+    } catch (error) {
+      this.#readinessPromise = null;
+      throw error;
+    }
+  }
+
   async verifyAccess(options = {}) {
-    const endpoint = options.organizationId
-      ? `https://claude.ai/api/organizations/${encodeURIComponent(options.organizationId)}`
-      : "https://claude.ai/api/organizations";
-    await this.requestBytes(endpoint, {
-      referer: "https://claude.ai/",
+    const readiness = await this.ensureReady({
       timeoutMs: options.timeoutMs ?? Math.min(this.timeoutMs, 15000),
     });
+    if (options.organizationId) {
+      const organizationId = requireOrganizationId(options.organizationId);
+      if (
+        !readiness.organizations.some(
+          (organization) => organization.organizationId === organizationId,
+        )
+      ) {
+        throw new RecoveryError("Selected Organization is not available", {
+          status: "needsAuthorization",
+          code: "ORGANIZATION_ACCESS_UNVERIFIED",
+          diagnostics: { organizationId },
+        });
+      }
+    }
     return {
       state: "authenticated",
       providerKind: this.provider.kind,
       providerId: this.provider.id,
+      organizations: readiness.organizations,
+      attempts: readiness.attempts,
     };
   }
 

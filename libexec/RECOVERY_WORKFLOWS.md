@@ -13,11 +13,11 @@ standalone conversations into Cowork-native records.
 
 ```bash
 node claude-recovery.mjs web inventory \
-  --organization-id UUID \
+  --auth-provider PROVIDER-ID \
   --export-dir /path/to/claude-export
 
 node claude-recovery.mjs web prepare \
-  --organization-id UUID \
+  --auth-provider PROVIDER-ID \
   --export-dir /path/to/claude-export \
   --bundle-dir /path/to/account-package
 

@@ -5,11 +5,12 @@ This workflow turns one Claude account export into a portable, selectable Cowork
 ## Recovery model
 
 1. Read `projects/*.json` and `conversations.json` from the account export.
-2. Use one explicitly selected AuthProvider to query authenticated Project membership and the current account conversation list. Workflows receive only ClaudeSession request methods; Cookie values are never written to the package or logs.
+2. Resolve the Project selection first. In `strict` or `best-effort`, use one explicitly selected AuthProvider to query only selected Project membership and, for account-wide scope, the current account conversation list. `offline` creates no Provider and performs no network requests. Workflows receive only ClaudeSession request methods; Cookie values are never written to the package or logs.
 3. Classify conversations as:
    - Project: returned by a Project conversations endpoint.
    - confirmed-standalone: returned by the current account conversation endpoint and not assigned to a Project.
    - export-only: present in the export but absent from the current account endpoint.
+   - unclassified: Project membership is offline, partial, failed, or not account-wide; never import these as standalone.
 4. Download output-file binaries through the authenticated `wiggle/download-file` endpoint. Preserve upload names, UUID metadata, prompts, visible thinking/progress blocks, tool calls/results, assistant returns, and output-file presentation records.
 5. Embed each selected Project's Description, Instructions, Memory, exported documents, and authenticated binary knowledge files as a self-validating context package.
 6. Compile all content into independent Project or conversation subbundles, validate hashes and transcript structure, then ZIP the package.
@@ -22,8 +23,9 @@ Inventory without writing a package:
 ```bash
 node account-recovery-v1.mjs inventory \
   --auth-provider PROVIDER-ID \
-  --organization-id UUID \
-  --export-dir /path/to/export
+  --export-dir /path/to/export \
+  --membership-policy strict \
+  --membership-concurrency 2
 ```
 
 Prepare all exported content:
@@ -31,10 +33,15 @@ Prepare all exported content:
 ```bash
 node account-recovery-v1.mjs prepare \
   --auth-provider PROVIDER-ID \
-  --organization-id UUID \
   --export-dir /path/to/export \
-  --bundle-dir /path/to/account-package
+  --bundle-dir /path/to/account-package \
+  --membership-policy strict
 ```
+
+Use `best-effort` to retain successful Project membership with an incomplete
+package, or `offline` to preserve official-export evidence without authentication
+or network access. `--concurrency` remains download concurrency;
+`--membership-concurrency` is independent and defaults to 2.
 
 Validate, list, and package:
 
@@ -92,9 +99,20 @@ account-package/
     conversation.json
     cowork-mapping.json
     assets/outputs/...
+  unclassified/<conversation-uuid>/
+    manifest.json
+    conversation.json
+    assets/outputs/...
 ```
 
-`complete` describes every item stored in the package. `activeComplete` describes Projects plus confirmed standalone conversations only. `projectContextsComplete` describes the embedded native context and knowledge files for every selected Project. This distinction allows inaccessible export-only history to remain documented without blocking restoration of all currently confirmed content.
+`ok` describes structural validity. `complete` describes data completeness and is
+false for offline or failed best-effort packages. `membershipStatus`,
+`membershipComplete`, structured `membershipEvidence`,
+`projectMembershipFailures`, and `unclassifiedConversations` preserve the
+membership outcome. Legacy schema-version-1 packages with string
+`membershipEvidence` remain readable. `activeComplete` describes Projects plus
+confirmed standalone conversations only. `projectContextsComplete` describes the
+embedded native context and knowledge files for every selected Project.
 
 ## Restoration details
 

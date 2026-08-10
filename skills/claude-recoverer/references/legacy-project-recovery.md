@@ -7,7 +7,6 @@ Use this advanced compatibility workflow only when the user explicitly wants an 
 ```bash
 node "$CLI" project prepare \
   --auth-provider PROVIDER-ID \
-  --organization-id UUID \
   --project-id UUID \
   --export-dir /absolute/export \
   --bundle-dir /absolute/project-bundle

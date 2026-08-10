@@ -9,13 +9,34 @@ Use read-only checks before opening implementation source.
 - CDP timeout: verify the explicitly selected local endpoint or browser executable; terminate only the temporary process created by the CLI.
 - Cookie-file failure: ask only for a corrected local path or permissions. Do not open or summarize the file.
 - HTTP 401/403: distinguish an expired session, Cloudflare state, account authorization, and a file that no longer belongs to the current session. Do not loop downloads indefinitely.
+- `CLAUDE_REQUEST_FAILED`: inspect only `causeCode`, `attempts`, `phase`, and
+  `resourceType`. Recognized GET/HEAD transport failures are already retried up
+  to three total attempts; unknown transport failures and HTTP responses are not.
+- `CLAUDE_ENDPOINT_INPUT_INVALID`: the CLI rejected an empty/control-character
+  Organization, Project, conversation, output path, or pagination value before
+  making a request. Correct the source metadata; do not retry the malformed URL.
 
 ## Account export
 
 - Missing `conversations.json`: verify the selected export root or extract the ZIP first.
+- `ORGANIZATION_ID_REQUIRED`: no reliable Organization candidate was found. Confirm the export root or original ZIP path, then use the already selected AuthProvider and trusted metadata before asking for a UUID.
+- `ORGANIZATION_SELECTION_REQUIRED`: multiple safe candidates remain. Present only Organization IDs, names, and match states, then ask the user to choose; never select the first result.
+- `ORGANIZATION_ID_INVALID`: correct the explicit UUID format. Do not fall back silently to another Organization.
+- `ORGANIZATION_EVIDENCE_CONFLICT`: keep the explicit or otherwise higher-priority result and report the conflicting non-secret UUID evidence without switching.
+- Export path does not match `data-<uuid>-...`: treat only directory inference as unavailable. Do not claim the path was renamed and do not stop before trying `/api/organizations` and trusted metadata.
 - Unknown Project membership: authenticated Project listing may be unavailable; preserve export-only provenance and do not invent Project relationships.
+- `PROJECT_MEMBERSHIP_INCOMPLETE`: all selected Project checks have completed,
+  but at least one failed. Review `projectMembershipFailures`; rerun `strict`
+  after access stabilizes, or obtain authorization before using `best-effort`.
+- `--projects none`: no Project endpoint is queried. If multiple Organizations
+  remain ambiguous, select an Organization explicitly; do not widen Project scope.
+- `best-effort` or `offline`: expect `ok: true` with `complete: false`. Unknown
+  conversations belong in `unclassifiedConversations`, not `standalone`.
 - Missing outputs: distinguish unavailable original binaries from reconstructed files. Use `--allow-missing-outputs` only with explicit acceptance.
 - Incomplete Project context: inspect `contextCaptureError`, unresolved knowledge files, and `projectContextsComplete`. Rebuild while authenticated when possible; use `--allow-incomplete-project-context` only with explicit acceptance.
+- `PACKAGE_INCOMPLETE`: structural validation passed, but the selected recovery scope is incomplete. Archive without the strict flag or obtain the missing data.
+- `ORIGINAL_OUTPUTS_INCOMPLETE`: one or more original binaries are missing or represented only by reconstructed assets.
+- `PROJECT_CONTEXTS_INCOMPLETE`: one or more selected Project contexts are incomplete. Do not treat this as a broken package unless a referenced context file or hash is invalid.
 
 ## Cowork
 
@@ -29,7 +50,20 @@ Use read-only checks before opening implementation source.
 ## Package integrity
 
 - Hash mismatch: stop. Preserve the source package and identify the exact file.
+- Path escape, malformed asset status, or missing referenced asset: stop. These
+  are structural failures (`ok: false`), unlike a declared unavailable asset.
 - ZIP contains AppleDouble `._` records: repack with resource forks and extended attributes disabled.
 - Repeat import creates duplicates: stop additional imports and inspect provenance IDs and deterministic mapping.
+- `PACKAGE_DESTINATION_NOT_EMPTY`: choose a new destination or explicitly approve
+  `--force`. Preparation builds and validates staging before replacing the formal
+  directory.
+- `PACKAGE_DESTINATION_CHANGED`: the destination gained content while staging was
+  building. Nothing is removed; inspect the destination and retry explicitly.
+- `PACKAGE_STAGING_VALIDATION_FAILED`: the formal destination was not replaced.
+  Inspect the sanitized `.failed-*` directory when reported; it contains
+  `failure.json` but no root account Manifest and is not importable.
 
 Read large source files only after reproducing the failure with the smallest safe command and capturing its structured JSON result.
+
+Keep official exports and existing recovery bundles read-only. Reproduce,
+extract, validate ZIPs, and test packing only in new temporary destinations.

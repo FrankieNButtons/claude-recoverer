@@ -36,14 +36,22 @@ export class ClaudeApiClient {
   async project(projectId) {
     return this.session.requestJson(
       projectEndpoint(this.organizationId, projectId),
-      { referer: this.projectReferer(projectId) },
+      {
+        referer: this.projectReferer(projectId),
+        phase: "project-context",
+        resourceType: "project-metadata",
+      },
     );
   }
 
   async projectDocs(projectId) {
     const value = await this.session.requestJson(
       projectDocsEndpoint(this.organizationId, projectId),
-      { referer: this.projectReferer(projectId) },
+      {
+        referer: this.projectReferer(projectId),
+        phase: "project-context",
+        resourceType: "project-documents",
+      },
     );
     return rowsFrom(value, ["data", "docs"], "Project documents");
   }
@@ -51,24 +59,60 @@ export class ClaudeApiClient {
   async projectFiles(projectId) {
     const value = await this.session.requestJson(
       projectFilesEndpoint(this.organizationId, projectId),
-      { referer: this.projectReferer(projectId) },
+      {
+        referer: this.projectReferer(projectId),
+        phase: "project-context",
+        resourceType: "project-files",
+      },
     );
     return rowsFrom(value, ["data", "files"], "Project files");
   }
 
   async projectConversations(projectId) {
-    const value = await this.session.requestJson(
+    return (await this.projectConversationsResult(projectId)).rows;
+  }
+
+  async projectConversationsResult(projectId) {
+    const result = await this.session.requestJsonResult(
       projectConversationsEndpoint(this.organizationId, projectId),
-      { referer: this.projectReferer(projectId) },
+      {
+        referer: this.projectReferer(projectId),
+        phase: "membership",
+        resourceType: "project-conversations",
+      },
     );
-    return rowsFrom(value, ["data", "conversations"], "Project conversations");
+    return {
+      rows: rowsFrom(
+        result.value,
+        ["data", "conversations"],
+        "Project conversations",
+      ),
+      attempts: result.attempts,
+      httpStatus: result.status,
+    };
   }
 
   async activeConversations() {
-    const value = await this.session.requestJson(
+    return (await this.activeConversationsResult()).rows;
+  }
+
+  async activeConversationsResult() {
+    const result = await this.session.requestJsonResult(
       activeConversationsEndpoint(this.organizationId),
-      { referer: "https://claude.ai/" },
+      {
+        referer: "https://claude.ai/",
+        phase: "membership",
+        resourceType: "active-conversations",
+      },
     );
-    return rowsFrom(value, ["data", "conversations"], "active conversations");
+    return {
+      rows: rowsFrom(
+        result.value,
+        ["data", "conversations"],
+        "active conversations",
+      ),
+      attempts: result.attempts,
+      httpStatus: result.status,
+    };
   }
 }

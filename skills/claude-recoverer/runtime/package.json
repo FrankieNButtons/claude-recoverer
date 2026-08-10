@@ -1,6 +1,6 @@
 {
   "name": "claude-recoverer-skill-runtime",
-  "version": "0.2.0",
+  "version": "0.2.1-beta.1",
   "private": true,
   "type": "module",
   "engines": {

@@ -7,11 +7,15 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   authProviderOptionsFromArgs,
-  authorizeClaudeSession,
 } from "../src/auth/registry.mjs";
+import { authorizeOrganizationSession } from "../src/auth/organization-session.mjs";
 import { safeErrorResult, sanitizeUrl } from "../src/core/errors.mjs";
 import { exitCodeFor } from "../src/cli/exit-codes.mjs";
 import { outputDownloadEndpoint } from "../src/claude/endpoints.mjs";
+import {
+  requireOrganizationId,
+  resolveOrganizationId,
+} from "../src/claude/organization-resolver.mjs";
 import { recoverRemoteAsset } from "../src/assets/recovery.mjs";
 
 const OUTPUT_PREFIX = "/mnt/user-data/outputs/";
@@ -19,8 +23,14 @@ const OUTPUT_PREFIX = "/mnt/user-data/outputs/";
 function usage() {
   return `Claude output-file downloader
 
+Organization:
+  --organization-id UUID                  Optional highest-priority override
+  --export-zip PATH                       Original export ZIP name
+  --known-resource-url URL                Trusted claude.ai API URL; repeatable
+  --recovery-manifest PATH                Existing recovery Manifest; repeatable
+  --metadata-file PATH                    Supported local metadata; repeatable
+
 Required:
-  --organization-id UUID
   --conversation-id UUID                 May be inferred with --export-json + --file-uuid
 
 Select one output:
@@ -55,9 +65,13 @@ function parseArgs(argv) {
     timeoutMs: 30000,
     force: false,
     dryRun: false,
+    knownResourceUrls: [],
+    recoveryManifestPaths: [],
+    metadataPaths: [],
   };
   const valueOptions = new Map([
     ["--organization-id", "organizationId"],
+    ["--export-zip", "exportArchivePath"],
     ["--conversation-id", "conversationId"],
     ["--remote-path", "remotePath"],
     ["--file-name", "fileName"],
@@ -73,6 +87,20 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
+    const repeatedProperty = new Map([
+      ["--known-resource-url", "knownResourceUrls"],
+      ["--recovery-manifest", "recoveryManifestPaths"],
+      ["--metadata-file", "metadataPaths"],
+    ]).get(argument);
+    if (repeatedProperty) {
+      const value = argv[index + 1];
+      if (!value || value.startsWith("--")) {
+        throw new Error(`Missing value for ${argument}`);
+      }
+      options[repeatedProperty].push(value);
+      index += 1;
+      continue;
+    }
     if (argument === "--help" || argument === "-h") {
       options.help = true;
       continue;
@@ -107,6 +135,17 @@ function parseArgs(argv) {
   }
   if (options.out && options.outputDir) {
     throw new Error("Use either --out or --output-dir, not both");
+  }
+  for (const property of [
+    "exportArchivePath",
+    "cookieFile",
+  ]) {
+    if (options[property]) options[property] = resolve(options[property]);
+  }
+  options.recoveryManifestPaths = options.recoveryManifestPaths.map(resolve);
+  options.metadataPaths = options.metadataPaths.map(resolve);
+  if (options.organizationId) {
+    options.organizationId = requireOrganizationId(options.organizationId);
   }
   return options;
 }
@@ -248,9 +287,20 @@ async function resolveDestination(options, fileName) {
 }
 
 export async function downloadOutput(options, session = null) {
-  if (!options.organizationId) {
-    throw new Error("Missing --organization-id");
-  }
+  options.organizationResolution ??= await resolveOrganizationId({
+    explicitOrganizationId: Object.hasOwn(options, "explicitOrganizationId")
+      ? options.explicitOrganizationId
+      : options.organizationId,
+    exportPath: options.exportJson,
+    exportArchivePath: options.exportArchivePath,
+    session,
+    organizations: options.organizations,
+    knownResourceUrls: options.knownResourceUrls,
+    recoveryManifestPaths: options.recoveryManifestPaths,
+    metadataPaths: options.metadataPaths,
+    timeoutMs: options.timeoutMs,
+  });
+  options.organizationId = options.organizationResolution.organizationId;
   const resolvedOutput = await resolveOutput(options);
   const requestUrl = buildDownloadUrl(
     options.organizationId,
@@ -261,6 +311,8 @@ export async function downloadOutput(options, session = null) {
   const baseResult = {
     ok: true,
     organizationId: options.organizationId,
+    organizationSource: options.organizationResolution.source,
+    organizationDiagnostics: options.organizationResolution.diagnostics,
     conversationId: resolvedOutput.conversationId,
     conversationTitle: resolvedOutput.conversationTitle,
     fileUuid: resolvedOutput.fileUuid,
@@ -299,14 +351,26 @@ async function main() {
       process.stdout.write(`${usage()}\n`);
       return;
     }
+    options.explicitOrganizationId = options.organizationId ?? null;
     if (options.dryRun) {
       const result = await downloadOutput(options);
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return;
     }
-    const authorized = await authorizeClaudeSession(
-      authProviderOptionsFromArgs(options),
-    );
+    const authorized = await authorizeOrganizationSession({
+      auth: authProviderOptionsFromArgs(options),
+      resolver: {
+        explicitOrganizationId: options.explicitOrganizationId,
+        exportPath: options.exportJson,
+        exportArchivePath: options.exportArchivePath,
+        knownResourceUrls: options.knownResourceUrls,
+        recoveryManifestPaths: options.recoveryManifestPaths,
+        metadataPaths: options.metadataPaths,
+        timeoutMs: options.timeoutMs,
+      },
+    });
+    options.organizationResolution = authorized.organizationResolution;
+    options.organizationId = options.organizationResolution.organizationId;
     let result;
     try {
       result = await downloadOutput(options, authorized.session);

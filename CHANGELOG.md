@@ -7,6 +7,63 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.1-beta.1] - 2026-08-10
+
+### Added
+
+- Bounded, diagnosable ClaudeSession GET/HEAD retries with shared per-session
+  readiness checks, connection interruption handling, and response-body socket
+  error handling. HTTP 403/404 responses, POST requests, and unknown failures
+  are not retried.
+- Automatic Organization resolution and multi-Organization Project matching.
+- Settled Project-membership workers with independent concurrency, strict,
+  best-effort, and fully offline policies.
+- Incremental schema-version-1 membership evidence, unclassified conversation,
+  and package completeness fields.
+- Staged account preparation with validation before atomic destination commit.
+- Shared Project, standalone, and unclassified output validation with separate
+  structural, original-output, recovery-output, active, and Project-context
+  completeness results.
+- Strict package requirements for complete data, original outputs, and Project
+  context while default packing remains available for valid incomplete bundles.
+- A self-contained Skill runtime containing 45 files.
+
+### Fixed
+
+- Response-body socket failures now participate in transport retry handling.
+- Partial Project failures no longer cancel unrelated membership checks, and
+  unknown membership is no longer classified or imported as standalone.
+- Missing or unavailable outputs and incomplete Project context no longer make
+  a structurally valid package fail validation or default packing.
+- Cowork import no longer recreates generated text files from exported
+  `create_file` tool calls; it copies only validated packaged assets.
+
+### Validation
+
+- Authenticated forward testing confirmed Organization matching, multi-Project
+  recovery, complete Project-context capture, structurally valid incomplete
+  package creation, and no Cowork mutation. Account-specific identifiers,
+  names, content, and statistics are intentionally excluded from this record.
+
+### Known limitations
+
+- An Agent may choose offline mode too early when browser state has not been
+  confirmed.
+- Renaming an extracted export directory can prevent stable propagation of the
+  original ZIP as Organization-resolution evidence.
+- Offline preparation still walks every download task and can produce verbose
+  logs.
+- A conversation and remote path can map to multiple resource UUIDs; identity
+  and provenance are not yet represented separately.
+- The package schema accepts reconstructed assets, but no supported automatic
+  reconstruction command is available yet.
+- Import compiles messages linearly and does not guarantee branch-topology
+  fidelity.
+- Historical output HTTP 404 responses produce structurally valid but
+  incomplete recovery packages.
+- Package packing intentionally refuses to overwrite an existing ZIP by
+  default; this is expected safety behavior.
+
 ## [0.2.0] - 2026-08-10
 
 ### Added
@@ -41,5 +98,6 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   implemented despite their documented recovery classifications.
 - Other Cowork platforms, including OpenWork, are not supported.
 
-[Unreleased]: https://github.com/FrankieNButtons/claude-recoverer/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/FrankieNButtons/claude-recoverer/compare/v0.2.1-beta.1...HEAD
+[0.2.1-beta.1]: https://github.com/FrankieNButtons/claude-recoverer/releases/tag/v0.2.1-beta.1
 [0.2.0]: https://github.com/FrankieNButtons/claude-recoverer/releases/tag/v0.2.0

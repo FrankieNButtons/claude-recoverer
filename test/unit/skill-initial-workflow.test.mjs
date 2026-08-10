@@ -52,9 +52,12 @@ test("account rescue reference defines all source classifications and split auth
   assert.match(rescue, /second, independent authorization/);
   assert.match(rescue, /account inventory \\\n\s+--auth-provider PROVIDER-ID/);
   assert.match(rescue, /account prepare \\\n\s+--auth-provider PROVIDER-ID/);
+  assert.match(rescue, /Do not expect the Organization UUID to appear in/);
+  assert.match(rescue, /A path that does not match the official naming pattern only makes directory inference unavailable/);
+  assert.doesNotMatch(rescue, /--auth-provider PROVIDER-ID \\\n\s+--organization-id UUID/);
   assert.match(
     rescue,
-    /does not prepare a full account package without an AuthProvider/,
+    /--membership-policy offline.*without an AuthProvider or network access/,
   );
   assert.match(
     rescue,
@@ -70,9 +73,30 @@ test("authentication reference requires consent, explicit selection, and provide
   assert.match(authentication, /every online workflow command must carry the same Provider explicitly/);
   assert.match(authentication, /will not open or display its contents/);
   assert.match(authentication, /Do not pass Cookie plaintext through arguments or environment variables/);
+  assert.match(authentication, /queries `\/api\/organizations`/);
+  assert.match(authentication, /never as a non-match/);
+  assert.match(authentication, /shared per-session readiness|share one Promise/);
+  assert.match(authentication, /at most three total attempts/);
+});
+
+test("Organization troubleshooting asks only after automatic discovery", async () => {
+  const troubleshooting = await readSkillFile(
+    "references",
+    "troubleshooting.md",
+  );
+  assert.match(troubleshooting, /`ORGANIZATION_ID_REQUIRED`/);
+  assert.match(troubleshooting, /`ORGANIZATION_SELECTION_REQUIRED`/);
+  assert.match(troubleshooting, /`ORGANIZATION_EVIDENCE_CONFLICT`/);
+  assert.match(troubleshooting, /do not stop before trying `\/api\/organizations`/);
 });
 
 test("simulated online workflows fail before access when no AuthProvider was selected", () => {
+  const exportDir = join(
+    process.cwd(),
+    "testdata",
+    "sanitized",
+    "account-export",
+  );
   const cases = [
     [
       "account",
@@ -80,7 +104,7 @@ test("simulated online workflows fail before access when no AuthProvider was sel
       "--organization-id",
       "00000000-0000-4000-8000-000000000001",
       "--export-dir",
-      "/synthetic/nonexistent-export",
+      exportDir,
       "--json",
     ],
     [

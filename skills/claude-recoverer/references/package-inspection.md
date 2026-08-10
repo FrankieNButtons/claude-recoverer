@@ -24,14 +24,61 @@ Report package type, package ID or organization ID, Projects, embedded Project c
 
 For account packages, distinguish:
 
-- `complete`: every archived item and requested output is complete;
-- `activeComplete`: all currently confirmed Project and standalone content is complete.
+- `ok`: schema, references, package boundaries, present files, and hashes are structurally valid;
+- `complete`: all selected recovery data is complete;
+- `activeComplete`: all currently recoverable Project and confirmed standalone data is complete;
+- `originalOutputsComplete`: every selected output has a verified original download;
+- `recoveryOutputsComplete`: every selected output has either a verified original download or a verified reconstructed asset;
 - `projectContextsComplete`: every selected Project's Description, Instructions, Memory, exported documents, and authenticated knowledge files are complete.
+- `membershipStatus` and `membershipComplete`: whether the requested online
+  membership evidence completed;
+- `membershipEvidence`: policy, source, scope, account-wide coverage, requested
+  and successful Project IDs, and active-conversation status;
+- `projectMembershipFailures` and `unclassifiedConversations`: safe diagnostics
+  and conversations that must not be treated as standalone.
+
+Schema version 1 accepts both the legacy string `membershipEvidence` and the new
+structured object. Missing reliability fields in an older package do not by
+themselves make `validate`, `list`, or `import` fail. `ok` reports structural
+validity; `complete` separately reports data completeness.
+
+Output statistics use mutually exclusive terminal counts: `total`,
+`downloaded`, `reconstructed`, `blocked`, `missing`, and `failed`.
+`unavailable` is the derived sum of `blocked + missing + failed`; never add it
+again to `total`. A reconstructed asset can satisfy
+`recoveryOutputsComplete`, but never `originalOutputsComplete` or the legacy
+derived `outputDownloadsComplete` field.
+
+An unavailable output, an original endpoint returning 404/410, or incomplete
+Project context makes the package incomplete without making it structurally
+invalid. A missing referenced file, path escape, malformed status, invalid
+hash, or broken Project-context reference makes `ok: false`.
+
+Default account packing requires only `ok: true`:
+
+```bash
+node "$CLI" account pack --bundle-dir /absolute/package --zip-out /new/output.zip
+```
+
+Use strict requirements only when requested:
+
+```bash
+node "$CLI" account validate --package /absolute/package --require-complete
+node "$CLI" account pack --bundle-dir /absolute/package --zip-out /new/output.zip --require-original
+node "$CLI" account pack --bundle-dir /absolute/package --zip-out /new/output.zip --require-project-context-complete
+```
+
+Strict failures use `PACKAGE_INCOMPLETE`,
+`ORIGINAL_OUTPUTS_INCOMPLETE`, or `PROJECT_CONTEXTS_INCOMPLETE`.
 
 Do not describe a package as fully complete without naming which completeness field supports that claim.
 
 ## Integrity
 
 Treat manifest hashes as the source of truth for copied transcripts and assets. ZIP validation must extract to a temporary directory, validate the unpacked manifest and files, and remove the temporary directory afterward.
+
+Treat source exports and existing bundles as read-only inputs. Write every test
+ZIP, extraction, repair, and forward-test result to a newly created temporary
+or user-approved destination.
 
 Do not expose raw private conversation text merely to summarize package structure.

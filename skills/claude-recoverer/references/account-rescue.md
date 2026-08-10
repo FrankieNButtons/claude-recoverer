@@ -7,6 +7,7 @@ Use this workflow to construct a portable recovery package from an official Clau
 - [Initial interview](#initial-interview)
 - [Recovery condition classification](#recovery-condition-classification)
 - [Required inputs](#required-inputs)
+- [Organization resolution](#organization-resolution)
 - [Workflow](#workflow)
 - [Classification and completeness](#classification-and-completeness)
 - [Selection](#selection)
@@ -28,8 +29,8 @@ Classify the available inputs before choosing commands:
 | Available sources | Classification | Allowed expectation |
 | --- | --- | --- |
 | Official export plus a login that can view or download | Best complete rescue | Use the export as the main dataset and the selected AuthProvider to supplement Project membership and original online files. |
-| Official export only | Offline recovery | Preserve and inspect the export. Version 0.2.0 does not prepare a full account package without an AuthProvider; do not invent Project membership or claim unavailable online binaries are original. |
-| View/download-capable login only | Partial online rescue | Recover only known resources for which sufficient identifiers and paths are available. Version 0.2.0 does not perform bulk account rescue without an export. |
+| Official export only | Offline recovery | Use `--membership-policy offline` to build a structurally valid package from official evidence without an AuthProvider or network access. The package is `complete: false`; do not invent Project membership or claim unavailable online binaries are original. |
+| View/download-capable login only | Partial online rescue | Recover only known resources for which sufficient identifiers and paths are available. Version 0.2.1-beta.1 does not perform bulk account rescue without an export. |
 | Neither source | Missing recovery data source | Stop and request an official export or an accessible authenticated source. |
 
 ## Required inputs
@@ -38,7 +39,7 @@ Classify the available inputs before choosing commands:
 - Destination directory for the unpacked package or final ZIP.
 - Selection: all Projects and conversations, or exact names/UUIDs.
 - An explicitly selected AuthProvider that can still reach `claude.ai`, when authenticated enrichment and output downloads are required.
-- Organization UUID only when it cannot be inferred or the user already knows it.
+- Organization UUID only when automatic resolution fails or remains ambiguous.
 
 Do not request a password, API key, Cookie value, or copied request header.
 
@@ -46,10 +47,24 @@ If the source is a ZIP, preserve the original and extract it into a private,
 user-approved directory before running CLI commands. Verify that the selected
 root contains `conversations.json`; do not pass the ZIP itself to `--export-dir`.
 
-`account inventory` and `account prepare` currently require an explicitly
-selected authenticated Provider. With an export but no Provider, stop after
-read-only source assessment and report the limitation. With a Provider but no
-export, route only known output metadata to [output-recovery.md](output-recovery.md).
+`account inventory` and `account prepare` require an explicitly selected
+authenticated Provider for `strict` and `best-effort`. With an export but no
+Provider, use `offline` only after the user accepts incomplete membership and
+online files. With a Provider but no export, route only known output metadata to
+[output-recovery.md](output-recovery.md).
+
+## Organization resolution
+
+Do not expect the Organization UUID to appear in `conversations.json` or `projects/*.json`. Resolve it automatically in this order:
+
+1. use a strictly validated explicit `--organization-id` when supplied;
+2. inspect the export root, at most two necessary parent directories, and an explicitly supplied original ZIP filename for strict `data-<uuid>-...` naming;
+3. use the same selected AuthProvider to query `/api/organizations`; select one Organization automatically, or match multiple Organizations against exported Project UUIDs;
+4. inspect only explicitly supplied trusted recovery Manifests, supported local metadata, or `https://claude.ai/api/organizations/<uuid>/...` URLs.
+
+A path that does not match the official naming pattern only makes directory inference unavailable. Do not claim the directory was renamed, scan arbitrary path text, or ask the user immediately. Continue with the authenticated API and trusted metadata. Ask only when the resolver returns `ORGANIZATION_ID_REQUIRED` or `ORGANIZATION_SELECTION_REQUIRED`.
+
+Keep an explicit UUID when lower-priority evidence conflicts and report the non-secret `ORGANIZATION_EVIDENCE_CONFLICT` warning. Never silently switch Organizations.
 
 ## Workflow
 
@@ -68,8 +83,9 @@ Set `CLI` to the absolute bundled launcher path.
    ```bash
    node "$CLI" account inventory \
      --auth-provider PROVIDER-ID \
-     --organization-id UUID \
-     --export-dir /absolute/export
+     --export-dir /absolute/export \
+     --membership-policy strict \
+     --membership-concurrency 2
    ```
 
 4. Prepare the unpacked package. Default to preserving all exported content:
@@ -77,11 +93,11 @@ Set `CLI` to the absolute bundled launcher path.
    ```bash
    node "$CLI" account prepare \
      --auth-provider PROVIDER-ID \
-     --organization-id UUID \
      --export-dir /absolute/export \
      --bundle-dir /absolute/account-package \
      --projects all \
-     --conversations all
+     --conversations all \
+     --membership-policy strict
    ```
 
    For every selected Project, preparation also embeds Description, Instructions,
@@ -106,6 +122,11 @@ Set `CLI` to the absolute bundled launcher path.
      --zip-out /absolute/account-package.zip
    ```
 
+   Default packing requires structural validity (`ok: true`) and permits
+   `complete: false`. Use `--require-complete`, `--require-original`, or
+   `--require-project-context-complete` only when the user explicitly requires
+   that stronger condition.
+
 7. Validate the ZIP independently:
 
    ```bash
@@ -116,15 +137,41 @@ Stop after packaging unless the user also asks to import it into Cowork.
 
 Every authenticated command must repeat the exact `--auth-provider PROVIDER-ID` selected by the user. For `cookie-file`, also pass `--cookie-file /absolute/path`; for `remote-cdp`, also pass the explicitly selected local `--cdp-endpoint`. Do not rediscover or substitute a provider mid-workflow without new user selection.
 
+Use `--membership-policy best-effort` only when the user wants successful
+membership evidence retained despite individual Project failures. It waits for
+all selected Projects, records each failure, and creates an incomplete package.
+The default `strict` policy also waits for every selected Project, then returns
+`PROJECT_MEMBERSHIP_INCOMPLETE` and leaves the formal destination unchanged when
+any required membership evidence failed.
+Use `--membership-policy offline` without any Provider to prohibit all network
+access. `--membership-concurrency` defaults to 2 and accepts 1–8; it does not
+change `--concurrency`, which continues to control output downloads.
+
 ## Classification and completeness
 
 - Project conversations are assigned using authenticated Project membership.
 - `confirmed-standalone` conversations still appear in the current account and are not assigned to a Project.
 - `export-only` conversations exist in the official export but no longer appear in authenticated account listings.
-- `complete` covers everything represented in the package.
-- `activeComplete` covers Projects plus confirmed standalone conversations.
+- `unclassified` conversations cannot be proven standalone because membership
+  scope was partial, offline, or failed. Store them separately and never import
+  them as standalone by default.
+- `membershipComplete` reports whether every requested membership endpoint
+  completed. `membershipEvidence.accountWide` reports whether the scope covered
+  every exported Project.
+- `ok` means the package structure validates; `complete` means the represented
+  recovery data is complete. Offline and failed best-effort packages may be
+  `ok: true` and `complete: false`.
+- `complete` covers the selected recovery range.
+- `activeComplete` covers the currently recoverable Projects plus confirmed standalone conversations.
+- `originalOutputsComplete` requires every selected original output binary.
+- `recoveryOutputsComplete` accepts verified downloaded or reconstructed assets;
+  reconstructed assets never count as originals.
 - `projectContextsComplete` covers every selected Project's native context and
   knowledge files.
+
+Missing, failed, blocked, and unavailable output records and incomplete Project
+context reduce completeness without making `ok` false. Referenced files that
+are absent, outside the package, or hash-invalid remain structural failures.
 
 An account package may be useful and fully restorable for active data when `activeComplete` is true even if inaccessible export-only outputs make `complete` false. Report both values.
 
@@ -133,3 +180,5 @@ An account package may be useful and fully restorable for active data when `acti
 Use exact Project names/UUIDs and conversation titles/UUIDs. Use `none` to omit a category. Prefer `confirmed-standalone` rather than `all` when importing currently confirmed standalone history.
 
 Do not import export-only conversations by default. Keep them archived unless the user explicitly accepts their provenance and missing-output limitations.
+Never import `unclassifiedConversations` as standalone. Expand authenticated
+membership evidence first, then rebuild the package.

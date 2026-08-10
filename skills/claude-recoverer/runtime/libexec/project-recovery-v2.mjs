@@ -28,11 +28,18 @@ import { pathToFileURL } from "node:url";
 import { downloadOutput } from "./download-output.mjs";
 import {
   authProviderOptionsFromArgs,
-  authorizeClaudeSession,
 } from "../src/auth/registry.mjs";
+import { authorizeOrganizationSession } from "../src/auth/organization-session.mjs";
 import { ClaudeApiClient } from "../src/claude/api-client.mjs";
+import {
+  requireOrganizationId,
+} from "../src/claude/organization-resolver.mjs";
 import { safeErrorResult } from "../src/core/errors.mjs";
 import { exitCodeFor } from "../src/cli/exit-codes.mjs";
+import {
+  emptyOutputStatistics,
+  validateOutputAssets,
+} from "../src/packages/output-validation.mjs";
 import {
   discoverCoworkRoot,
   requireTemplateSessionId,
@@ -48,7 +55,6 @@ function usage() {
 Prepare a normalized, self-contained recovery bundle:
   node project-recovery-v2.mjs prepare \\
     --auth-provider PROVIDER-ID \\
-    --organization-id UUID \\
     --project-id UUID \\
     --export-dir /absolute/export-directory \\
     --bundle-dir /absolute/bundle-directory
@@ -63,6 +69,11 @@ Validate a prepared or applied bundle:
     --bundle-dir /absolute/bundle-directory
 
 Options:
+  --organization-id UUID         Optional highest-priority override
+  --export-zip PATH              Original export ZIP name as trusted evidence
+  --known-resource-url URL       Trusted claude.ai API URL; repeatable
+  --recovery-manifest PATH       Existing recovery Manifest; repeatable
+  --metadata-file PATH           Supported local metadata; repeatable
   --auth-provider ID             Select after auth discover
   --cookie-file PATH             For the cookie-file provider
   --cdp-endpoint URL             For the remote-cdp provider
@@ -71,7 +82,8 @@ Options:
   --edge-binary PATH             Deprecated custom Chromium input
   --cowork-root PATH             Default: ${DEFAULT_COWORK_ROOT}
   --template-session-id ID       Metadata template session
-  --timeout-ms NUMBER            Default: 60000
+  --timeout-ms NUMBER            Request total budget; default: 30000
+  --allow-missing-outputs        Apply only validated available outputs
   --force                        Rebuild an existing bundle during prepare
 
 The prepare workflow receives only ClaudeSession request methods. Cookie values
@@ -93,11 +105,16 @@ function parseArgs(argv) {
     edgeBinary: null,
     coworkRoot: DEFAULT_COWORK_ROOT,
     templateSessionId: null,
-    timeoutMs: 60000,
+    timeoutMs: 30000,
     force: false,
+    allowMissingOutputs: false,
+    knownResourceUrls: [],
+    recoveryManifestPaths: [],
+    metadataPaths: [],
   };
   const valueOptions = new Map([
     ["--organization-id", "organizationId"],
+    ["--export-zip", "exportArchivePath"],
     ["--project-id", "projectId"],
     ["--export-dir", "exportDir"],
     ["--bundle-dir", "bundleDir"],
@@ -114,6 +131,20 @@ function parseArgs(argv) {
   ]);
   for (let index = 1; index < argv.length; index += 1) {
     const argument = argv[index];
+    const repeatedProperty = new Map([
+      ["--known-resource-url", "knownResourceUrls"],
+      ["--recovery-manifest", "recoveryManifestPaths"],
+      ["--metadata-file", "metadataPaths"],
+    ]).get(argument);
+    if (repeatedProperty) {
+      const value = argv[index + 1];
+      if (!value || value.startsWith("--")) {
+        throw new Error(`Missing value for ${argument}`);
+      }
+      options[repeatedProperty].push(value);
+      index += 1;
+      continue;
+    }
     if (argument.startsWith("--edge-")) {
       options.legacyBrowserProfileExplicit = true;
     }
@@ -123,6 +154,10 @@ function parseArgs(argv) {
     }
     if (argument === "--force") {
       options.force = true;
+      continue;
+    }
+    if (argument === "--allow-missing-outputs") {
+      options.allowMissingOutputs = true;
       continue;
     }
     if (argument === "--help" || argument === "-h") {
@@ -152,12 +187,19 @@ function parseArgs(argv) {
   if (options.edgeUserDataDir) options.edgeUserDataDir = resolve(options.edgeUserDataDir);
   if (options.edgeBinary) options.edgeBinary = resolve(options.edgeBinary);
   if (options.cookieFile) options.cookieFile = resolve(options.cookieFile);
+  if (options.exportArchivePath) {
+    options.exportArchivePath = resolve(options.exportArchivePath);
+  }
+  options.recoveryManifestPaths = options.recoveryManifestPaths.map(resolve);
+  options.metadataPaths = options.metadataPaths.map(resolve);
+  if (options.organizationId) {
+    options.organizationId = requireOrganizationId(options.organizationId);
+  }
   if (options.legacyBrowserProfileExplicit && !options.authProvider) {
     options.authProvider = "chromium-profile-custom";
   }
   if (command === "prepare") {
     for (const [flag, value] of [
-      ["--organization-id", options.organizationId],
       ["--project-id", options.projectId],
       ["--export-dir", options.exportDir],
     ]) {
@@ -436,6 +478,7 @@ async function prepareProject(options, session) {
     try {
       const result = await downloadOutput({
         organizationId: options.organizationId,
+        organizationResolution: options.organizationResolution,
         exportJson: conversationsPath,
         fileUuid: output.uuid,
         out: destination,
@@ -520,11 +563,18 @@ async function prepareProject(options, session) {
     },
     { messages: 0, thinking: 0, toolUse: 0, toolResult: 0, uploads: 0, outputs: 0 },
   );
+  const outputValidation = await validateOutputAssets({
+    bundleRoot: options.bundleDir,
+    conversations: normalizedConversations,
+    scopeLabel: project.name,
+  });
   const manifest = {
     schemaVersion: 1,
     bundleType: "claude-project-recovery",
     preparedAt: new Date().toISOString(),
     organizationId: options.organizationId,
+    organizationSource: options.organizationResolution.source,
+    organizationDiagnostics: options.organizationResolution.diagnostics,
     sourceProjectUuid: options.projectId,
     projectName: project.name,
     conversationCount: normalizedConversations.length,
@@ -532,7 +582,10 @@ async function prepareProject(options, session) {
       (conversation) => conversation.sourceConversationUuid,
     ),
     statistics,
-    outputDownloadsComplete: failedOutputs.length === 0,
+    outputDownloadsComplete: outputValidation.outputDownloadsComplete,
+    originalOutputsComplete: outputValidation.originalOutputsComplete,
+    recoveryOutputsComplete: outputValidation.recoveryOutputsComplete,
+    outputs: outputValidation.outputs,
     failedOutputs,
     excludedDeletedConversations: true,
   };
@@ -547,13 +600,20 @@ async function prepareProject(options, session) {
     statistics,
   });
   return {
-    ok: manifest.outputDownloadsComplete,
+    ok: true,
+    complete: manifest.recoveryOutputsComplete,
     phase: "prepare",
     bundleDir: options.bundleDir,
+    organizationId: options.organizationId,
+    organizationSource: options.organizationResolution.source,
     projectId: options.projectId,
     projectName: project.name,
     conversationCount: normalizedConversations.length,
     statistics,
+    outputDownloadsComplete: manifest.outputDownloadsComplete,
+    originalOutputsComplete: manifest.originalOutputsComplete,
+    recoveryOutputsComplete: manifest.recoveryOutputsComplete,
+    outputs: manifest.outputs,
     failedOutputs,
   };
 }
@@ -954,24 +1014,6 @@ function validateTranscript(records) {
   };
 }
 
-async function recreateGeneratedTextFiles(conversation, outputsDir) {
-  const recreated = [];
-  for (const message of conversation.messages) {
-    for (const event of message.events) {
-      if (event.type !== "tool_use" || event.name !== "create_file") continue;
-      const sourcePath = event.input?.path ?? event.input?.file_path;
-      const content = event.input?.file_text ?? event.input?.content;
-      if (!sourcePath || typeof content !== "string") continue;
-      const destination = join(outputsDir, basename(sourcePath));
-      if (!(await pathExists(destination))) {
-        await writeTextAtomic(destination, content);
-        recreated.push(destination);
-      }
-    }
-  }
-  return recreated;
-}
-
 function createCoworkMapping(project, conversations) {
   return {
     schemaVersion: 1,
@@ -1009,44 +1051,50 @@ async function validateBundle(options) {
   const manifest = JSON.parse(
     await readFile(join(options.bundleDir, "manifest.json"), "utf8"),
   );
+  const schemaErrors = [];
+  if (manifest.schemaVersion !== 1) {
+    schemaErrors.push(`Unsupported Project package schema: ${manifest.schemaVersion}`);
+  }
+  if (manifest.bundleType !== "claude-project-recovery") {
+    schemaErrors.push(`Unsupported Project package type: ${manifest.bundleType}`);
+  }
+  if (!Array.isArray(manifest.conversationUuids)) {
+    schemaErrors.push("Project manifest conversationUuids must be an array");
+  }
+  if (schemaErrors.length > 0) {
+    return {
+      ok: false,
+      complete: false,
+      phase: "validate",
+      bundleDir: options.bundleDir,
+      projectId: manifest.sourceProjectUuid,
+      projectName: manifest.projectName,
+      conversationCount: 0,
+      checkedOutputs: 0,
+      originalOutputsComplete: false,
+      recoveryOutputsComplete: false,
+      outputDownloadsComplete: false,
+      outputs: emptyOutputStatistics(),
+      incomplete: [],
+      errors: schemaErrors,
+    };
+  }
   const conversations = await readBundleConversations(
     options.bundleDir,
     manifest,
   );
-  const errors = [];
-  let checkedOutputs = 0;
-  for (const conversation of conversations) {
-    for (const output of conversation.outputs) {
-      if (
-        !["downloaded", "reconstructed"].includes(output.asset.status) ||
-        !output.asset.relativePath
-      ) {
-        errors.push(
-          `${conversation.sourceConversationUuid}: output unavailable ${output.fileName}`,
-        );
-        continue;
-      }
-      const path = join(options.bundleDir, output.asset.relativePath);
-      if (!(await pathExists(path))) {
-        errors.push(`Missing output asset: ${path}`);
-        continue;
-      }
-      const actualHash = await sha256File(path);
-      if (actualHash !== output.asset.sha256) {
-        errors.push(`Output hash mismatch: ${path}`);
-      }
-      checkedOutputs += 1;
-    }
-  }
+  const outputValidation = await validateOutputAssets({
+    bundleRoot: options.bundleDir,
+    conversations,
+    scopeLabel: manifest.projectName ?? "Project",
+  });
   return {
-    ok: errors.length === 0,
+    ...outputValidation,
     phase: "validate",
     bundleDir: options.bundleDir,
     projectId: manifest.sourceProjectUuid,
     projectName: manifest.projectName,
     conversationCount: conversations.length,
-    checkedOutputs,
-    errors,
   };
 }
 
@@ -1055,6 +1103,11 @@ async function applyProject(options) {
   if (!bundleValidation.ok) {
     throw new Error(
       `Bundle validation failed:\n${bundleValidation.errors.join("\n")}`,
+    );
+  }
+  if (!bundleValidation.recoveryOutputsComplete && !options.allowMissingOutputs) {
+    throw new Error(
+      "Project has unavailable outputs; use --allow-missing-outputs to import only validated available assets",
     );
   }
   const [manifest, project, spaces, templateMetadata] = await Promise.all([
@@ -1207,11 +1260,13 @@ async function applyProject(options) {
       );
       await writeTextAtomic(join(stageSessionDir, "audit.jsonl"), "");
       for (const output of conversation.outputs) {
+        if (!["downloaded", "reconstructed"].includes(output.asset.status)) {
+          continue;
+        }
         const source = join(options.bundleDir, output.asset.relativePath);
         const destination = join(outputsDir, output.fileName);
         await copyFile(source, destination);
       }
-      await recreateGeneratedTextFiles(conversation, outputsDir);
       const uploadMetadata = conversation.messages.flatMap((message) =>
         message.uploads.map((upload) => ({
           ...upload,
@@ -1352,9 +1407,21 @@ async function main() {
       return;
     }
     if (options.command === "prepare") {
-      authorized = await authorizeClaudeSession(
-        authProviderOptionsFromArgs(options),
-      );
+      authorized = await authorizeOrganizationSession({
+        auth: authProviderOptionsFromArgs(options),
+        resolver: {
+          explicitOrganizationId: options.organizationId,
+          exportPath: options.exportDir,
+          exportArchivePath: options.exportArchivePath,
+          projectIds: [options.projectId],
+          knownResourceUrls: options.knownResourceUrls,
+          recoveryManifestPaths: options.recoveryManifestPaths,
+          metadataPaths: options.metadataPaths,
+          timeoutMs: options.timeoutMs,
+        },
+      });
+      options.organizationResolution = authorized.organizationResolution;
+      options.organizationId = options.organizationResolution.organizationId;
     }
     const result =
       options.command === "prepare"
@@ -1383,7 +1450,6 @@ export {
   isoToMilliseconds,
   normalizeConversation,
   pathExists,
-  recreateGeneratedTextFiles,
   sha256File,
   stripUndefined,
   uniqueBy,

@@ -32,6 +32,14 @@ Signed query parameters, authentication headers, and Cookie values must never ap
    node "$CLI" auth verify --provider PROVIDER-ID --json
    ```
 
+   When no Organization was supplied, verification queries `/api/organizations` and returns only validated Organization IDs and names. Preserve that result for Organization resolution instead of discarding it.
+
+   A newly opened `ClaudeSession` performs its own bounded readiness check against
+   `/api/organizations`. The check uses at most three attempts within about 15
+   seconds. Concurrent readiness callers share one Promise and a successful result
+   is cached only for that session. A later CLI process opens a new session and
+   performs readiness again.
+
 Provider states are `available`, `needsAuthorization`, `authenticated`, `unauthenticated`, `experimental`, and `unsupported`.
 
 ## Preserve the selected provider
@@ -48,6 +56,14 @@ node "$CLI" output --auth-provider PROVIDER-ID ...
 For `cookie-file`, add `--cookie-file /absolute/path/to/cookies.txt`. For `remote-cdp`, add `--cdp-endpoint http://127.0.0.1:PORT`. These are Provider configuration paths or endpoints, not credential plaintext. Do not pass Cookie plaintext through arguments or environment variables.
 
 If the selected Provider becomes unavailable or unauthenticated, stop and report the non-secret state. Re-run discovery or switch Providers only after new user authorization.
+
+Metadata GET/HEAD requests use at most three total attempts, normally with a
+30-second total budget, a 10-second per-attempt cap, and jittered backoff near
+1.5 and 3 seconds. Only recognized connection resets, timeouts, Undici socket
+errors, and prematurely closed sockets are retried. HTTP responses, POST requests,
+and unknown transport errors are never retried.
+
+When multiple Organizations are available, test exported Project UUIDs against each Organization. Treat HTTP 404 as a definite non-match. Treat network, permission, authentication, rate-limit, and other API failures as unavailable evidence, never as a non-match. If one Organization cannot be proven unique, return `ORGANIZATION_SELECTION_REQUIRED` with only safe Organization IDs, names, and match states.
 
 ## Provider choices
 
