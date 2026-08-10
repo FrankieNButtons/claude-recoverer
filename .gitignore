@@ -1,0 +1,15 @@
+node_modules/
+coverage/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
+*.part-*
+*.zip
+*.zip.sha256
+.DS_Store
+.private/
+artifacts/
+testdata/private/

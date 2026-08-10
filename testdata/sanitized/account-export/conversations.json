@@ -1,0 +1,40 @@
+[
+  {
+    "uuid": "22222222-2222-4222-8222-222222222222",
+    "name": "Synthetic document request",
+    "created_at": "2026-01-01T00:00:00.000Z",
+    "updated_at": "2026-01-01T00:01:00.000Z",
+    "chat_messages": [
+      {
+        "uuid": "55555555-5555-4555-8555-555555555555",
+        "sender": "human",
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "text": "Create a synthetic report.",
+        "content": [
+          {
+            "type": "text",
+            "text": "Create a synthetic report."
+          }
+        ]
+      },
+      {
+        "uuid": "66666666-6666-4666-8666-666666666666",
+        "sender": "assistant",
+        "created_at": "2026-01-01T00:01:00.000Z",
+        "text": "The synthetic report is ready.",
+        "content": [
+          {
+            "type": "tool_result",
+            "content": [
+              {
+                "type": "local_resource",
+                "uuid": "44444444-4444-4444-8444-444444444444",
+                "file_path": "/mnt/user-data/outputs/synthetic-report.docx"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

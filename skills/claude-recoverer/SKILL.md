@@ -1,0 +1,98 @@
+---
+name: claude-recoverer
+description: Build, validate, inspect, pack, and selectively import Claude account-export recovery packages; completely restore Claude Projects with their related conversations, description, instructions, memory, exported documents, and authenticated knowledge files; recover still-accessible Claude output files through an existing local browser session without exposing Cookie values; and inventory, back up, export, validate, or migrate Claude Desktop Cowork Projects and standalone conversations. Use for disabled or banned Claude account rescue, official Claude export recovery, full Project recovery, missing output attachments, Cowork backup or restore, Project or conversation migration, recovery ZIP validation, and Gateway-mode local Cowork portability.
+---
+
+# Claude Recoverer
+
+Use the bundled launcher as the deterministic execution engine. Keep account-export rescue and local Cowork portability as separate workflows even when they share the same CLI.
+
+## Run the CLI
+
+Resolve this Skill's directory, then invoke:
+
+```bash
+CLI="<absolute-skill-directory>/scripts/claude-recoverer.mjs"
+node "$CLI" --help
+```
+
+Set `CLI` this way before using commands in the references. Use absolute paths for packages, exports, Cowork roots, Project roots, and destinations.
+
+Do not read the large implementation files during a normal recovery. Run the launcher, its `--help`, `doctor`, `inventory`, `list`, and `validate` commands. Read implementation source only when the user asks to change the CLI or an error remains unexplained after following [troubleshooting.md](references/troubleshooting.md).
+
+## Initial account-rescue workflow
+
+For account rescue, ask in this fixed order:
+
+1. Establish whether an official full-account export directory or ZIP is available and obtain its local path.
+2. Establish whether a signed-in browser can still view Claude conversations or Projects and download files.
+3. When online enrichment is needed, request permission to discover local AuthProviders, then require the user to select one.
+4. If automatic browser access is unavailable, accept only an absolute path to a user-created Cookie jar or restricted Cookie JSON file.
+5. Confirm the package destination and recovery scope, then obtain separate authorization for package construction and any Cowork import.
+
+Read [account-rescue.md](references/account-rescue.md) for the exact questions and recovery-condition classification. Read [authentication.md](references/authentication.md) before any online action.
+
+## Route the request
+
+- Build a full package from an official account export, especially for a disabled account: read [account-rescue.md](references/account-rescue.md).
+- Completely restore one or more Projects, including their conversations and Project-native context: read [project-complete-recovery.md](references/project-complete-recovery.md).
+- Back up local Cowork Projects or standalone conversations: read [cowork-backup.md](references/cowork-backup.md).
+- Import an account or Cowork package into Cowork: read [cowork-import.md](references/cowork-import.md).
+- Recover one still-accessible output binary: read [output-recovery.md](references/output-recovery.md).
+- Inspect or validate a package without importing it: read [package-inspection.md](references/package-inspection.md).
+- Diagnose access, authentication, path, conflict, or completeness failures: read [troubleshooting.md](references/troubleshooting.md).
+- Discover or authorize a browser, local CDP session, or user-created Cookie file: read [authentication.md](references/authentication.md).
+- Verify the standalone Skill runtime or run an isolated functional check: read [self-test.md](references/self-test.md).
+- Use the older one-Project conversation-bundle workflow only when explicitly requested or when full account preparation is unsuitable: read [legacy-project-recovery.md](references/legacy-project-recovery.md).
+- For any browser, Cookie, filesystem, or mutation question: read [permissions-and-privacy.md](references/permissions-and-privacy.md).
+
+Do not claim cross-software import support. The current release targets Claude account exports and Claude Desktop Cowork only.
+
+## Apply the safety sequence
+
+1. Start with read-only discovery: `doctor`, `inventory`, `list`, or `validate`.
+2. Identify the exact source, destination, selections, and expected package kind.
+3. Validate source data before packaging or importing.
+4. Build and validate a recovery package before changing Cowork.
+5. Treat package construction and Cowork import as separate authorizations. Do not import merely because the user asked to build a package.
+6. Before import, require Claude Desktop to be quit and preserve a recoverable backup of existing Cowork state.
+7. Avoid `--force` unless the user selected the exact replaceable destination.
+8. Verify the result with inventory, validation, hashes, and an idempotence check appropriate to the workflow.
+
+Never hand-edit Cowork JSONL or `spaces.json` when a supported CLI workflow can perform the operation.
+
+## Handle online authentication
+
+Follow [authentication.md](references/authentication.md). Never handle credential plaintext. Keep the user's explicitly selected AuthProvider on every subsequent online command; never silently discover, select, or replace a provider.
+
+## Request only necessary inputs
+
+- Account rescue: official export directory, package destination, selection, and browser availability. Request organization ID or profile overrides only when they cannot be inferred or defaults fail.
+- Complete Project restoration: official export directory, exact Project names/UUIDs, one account-package destination, Cowork target paths, and browser availability when binary Project knowledge files must be recovered. Project context is embedded in the account package; do not create an unrelated second package unless performing a repair.
+- Cowork backup: selection, package destination, and Project-file policy. Default to `safe`.
+- Cowork import: package path, selection, target Project root, and permission to modify the exact Cowork installation.
+- Single output: organization ID, conversation/path metadata or export plus file UUID, destination, and browser availability.
+
+Local Cowork backup and import do not require an account, cloud sync, organization ID, browser access, or Cookies.
+
+In version 0.2.0, `account inventory` and `account prepare` require an explicitly
+selected authenticated Provider. When only an official export is available,
+limit the workflow to source inspection and preservation; do not claim that the
+current CLI built a complete account package. A login without an export supports
+only known-resource recovery, such as a single output with sufficient metadata.
+
+## Report the result
+
+Report:
+
+- command phase and whether it succeeded;
+- package path and SHA-256 when produced;
+- Project, conversation, transcript, upload, output, Project-file, Project-document, and Project-knowledge-file counts when available;
+- Project context status for description, instructions, memory, and knowledge files;
+- `complete` and `activeComplete` separately for account packages;
+- all unavailable or reconstructed outputs without presenting them as original binaries;
+- imported versus already-existing sessions;
+- backup location and rollback status for Cowork mutations;
+- next required action, if any.
+
+Do not include Cookie values, authentication headers, browser database contents, private account data unrelated to the requested recovery, or raw conversation content in routine progress reports.

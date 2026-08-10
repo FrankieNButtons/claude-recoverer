@@ -1,0 +1,4 @@
+interface:
+  display_name: "Claude Recoverer"
+  short_description: "Rescue Claude exports and fully restore Cowork Projects"
+  default_prompt: "Use $claude-recoverer to build a validated recovery package or completely restore selected Claude Projects and conversations into Cowork."

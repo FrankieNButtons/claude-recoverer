@@ -1,0 +1,135 @@
+# Account-export rescue
+
+Use this workflow to construct a portable recovery package from an official Claude account export. The export is the core data source for complete rescue because it supplies the account's conversation text, identifiers, timestamps, and exported Project records. It may not contain original online file binaries or enough evidence to prove every Project-to-conversation relationship.
+
+## Contents
+
+- [Initial interview](#initial-interview)
+- [Recovery condition classification](#recovery-condition-classification)
+- [Required inputs](#required-inputs)
+- [Workflow](#workflow)
+- [Classification and completeness](#classification-and-completeness)
+- [Selection](#selection)
+
+## Initial interview
+
+Ask these questions in order. Do not start provider discovery, online requests, package writes, or Cowork changes while earlier inputs remain unresolved.
+
+1. Ask: "Do you have an official Claude full-account export directory or ZIP? It is the core data source for building a complete recovery package. Please provide its local path or attach the file."
+2. Ask: "Is there a signed-in browser that can still open claude.ai, view conversations or Projects, or download files, even if it can no longer create or continue conversations?" If yes, identify this as the best recovery condition: the official export supplies the main dataset, while the remaining login can supplement Project membership and online files.
+3. If online enrichment is needed, ask: "May the recovery tool discover compatible local browser Profiles? Discovery will show only the Provider name, Profile name, and availability state. Nothing will be accessed until you explicitly select one." Follow [authentication.md](authentication.md) after consent.
+4. If automatic browser access is unavailable, say: "You may provide the absolute path to a user-created Netscape Cookie jar or restricted Cookie JSON file. Do not paste Cookie values. I will pass only the path to the AuthProvider/CLI and will not open, print, or summarize the file." The authentication module may read the file internally; the Agent must not access its plaintext values.
+5. Ask for the recovery-package output path and whether the scope is all content or named Project/conversation selections. Obtain one explicit authorization to construct the package. Treat any later Cowork import as a second, independent authorization.
+
+## Recovery condition classification
+
+Classify the available inputs before choosing commands:
+
+| Available sources | Classification | Allowed expectation |
+| --- | --- | --- |
+| Official export plus a login that can view or download | Best complete rescue | Use the export as the main dataset and the selected AuthProvider to supplement Project membership and original online files. |
+| Official export only | Offline recovery | Preserve and inspect the export. Version 0.2.0 does not prepare a full account package without an AuthProvider; do not invent Project membership or claim unavailable online binaries are original. |
+| View/download-capable login only | Partial online rescue | Recover only known resources for which sufficient identifiers and paths are available. Version 0.2.0 does not perform bulk account rescue without an export. |
+| Neither source | Missing recovery data source | Stop and request an official export or an accessible authenticated source. |
+
+## Required inputs
+
+- Official export directory containing `conversations.json` and any `projects/*.json` files, or its ZIP before controlled unpacking.
+- Destination directory for the unpacked package or final ZIP.
+- Selection: all Projects and conversations, or exact names/UUIDs.
+- An explicitly selected AuthProvider that can still reach `claude.ai`, when authenticated enrichment and output downloads are required.
+- Organization UUID only when it cannot be inferred or the user already knows it.
+
+Do not request a password, API key, Cookie value, or copied request header.
+
+If the source is a ZIP, preserve the original and extract it into a private,
+user-approved directory before running CLI commands. Verify that the selected
+root contains `conversations.json`; do not pass the ZIP itself to `--export-dir`.
+
+`account inventory` and `account prepare` currently require an explicitly
+selected authenticated Provider. With an export but no Provider, stop after
+read-only source assessment and report the limitation. With a Provider but no
+export, route only known output metadata to [output-recovery.md](output-recovery.md).
+
+## Workflow
+
+Set `CLI` to the absolute bundled launcher path.
+
+1. Run the read-only preflight:
+
+   ```bash
+   node "$CLI" doctor --workflow account --export-dir /absolute/export
+   ```
+
+2. If authenticated access is needed, follow [authentication.md](authentication.md), discover providers, and obtain authorization for one exact provider.
+
+3. Inventory the account export and authenticated Project membership:
+
+   ```bash
+   node "$CLI" account inventory \
+     --auth-provider PROVIDER-ID \
+     --organization-id UUID \
+     --export-dir /absolute/export
+   ```
+
+4. Prepare the unpacked package. Default to preserving all exported content:
+
+   ```bash
+   node "$CLI" account prepare \
+     --auth-provider PROVIDER-ID \
+     --organization-id UUID \
+     --export-dir /absolute/export \
+     --bundle-dir /absolute/account-package \
+     --projects all \
+     --conversations all
+   ```
+
+   For every selected Project, preparation also embeds Description, Instructions,
+   Memory, exported documents, and authenticated binary knowledge files under that
+   Project bundle. No second Project-context directory is required.
+
+5. Validate before packing:
+
+   ```bash
+   node "$CLI" account validate --package /absolute/account-package
+   ```
+
+   Require `projectContextsComplete: true` for a complete Project rescue. A package
+   can still be archived when false, but the missing Project knowledge must be
+   reported explicitly.
+
+6. Create the ZIP:
+
+   ```bash
+   node "$CLI" account pack \
+     --bundle-dir /absolute/account-package \
+     --zip-out /absolute/account-package.zip
+   ```
+
+7. Validate the ZIP independently:
+
+   ```bash
+   node "$CLI" account validate --package /absolute/account-package.zip
+   ```
+
+Stop after packaging unless the user also asks to import it into Cowork.
+
+Every authenticated command must repeat the exact `--auth-provider PROVIDER-ID` selected by the user. For `cookie-file`, also pass `--cookie-file /absolute/path`; for `remote-cdp`, also pass the explicitly selected local `--cdp-endpoint`. Do not rediscover or substitute a provider mid-workflow without new user selection.
+
+## Classification and completeness
+
+- Project conversations are assigned using authenticated Project membership.
+- `confirmed-standalone` conversations still appear in the current account and are not assigned to a Project.
+- `export-only` conversations exist in the official export but no longer appear in authenticated account listings.
+- `complete` covers everything represented in the package.
+- `activeComplete` covers Projects plus confirmed standalone conversations.
+- `projectContextsComplete` covers every selected Project's native context and
+  knowledge files.
+
+An account package may be useful and fully restorable for active data when `activeComplete` is true even if inaccessible export-only outputs make `complete` false. Report both values.
+
+## Selection
+
+Use exact Project names/UUIDs and conversation titles/UUIDs. Use `none` to omit a category. Prefer `confirmed-standalone` rather than `all` when importing currently confirmed standalone history.
+
+Do not import export-only conversations by default. Keep them archived unless the user explicitly accepts their provenance and missing-output limitations.

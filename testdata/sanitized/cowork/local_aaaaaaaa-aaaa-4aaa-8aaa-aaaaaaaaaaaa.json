@@ -1,0 +1,14 @@
+{
+  "sessionId": "local_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "cliSessionId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "spaceId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "title": "Synthetic Cowork conversation",
+  "initialMessage": "Create a synthetic answer.",
+  "createdAt": 1767225600000,
+  "lastActivityAt": 1767225660000,
+  "cwd": "/synthetic/source/session/outputs",
+  "userSelectedFolders": [
+    "/synthetic/project"
+  ],
+  "model": "synthetic-model"
+}

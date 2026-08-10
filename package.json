@@ -1,0 +1,52 @@
+{
+  "name": "claude-recoverer",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Recover Claude account data, build portable recovery packages, and migrate Claude Desktop Cowork Projects and conversations.",
+  "license": "MIT",
+  "author": "Frankie WAN",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FrankieNButtons/claude-recoverer.git"
+  },
+  "homepage": "https://github.com/FrankieNButtons/claude-recoverer#readme",
+  "bugs": {
+    "url": "https://github.com/FrankieNButtons/claude-recoverer/issues"
+  },
+  "keywords": [
+    "claude",
+    "account-recovery",
+    "cowork",
+    "backup",
+    "migration",
+    "agent-skill"
+  ],
+  "type": "module",
+  "bin": {
+    "claude-recoverer": "bin/claude-recoverer.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "libexec/",
+    "skills/",
+    "docs/",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "build:skill": "node scripts/build-skill-runtime.mjs",
+    "verify:skill": "node scripts/verify-skill-runtime.mjs",
+    "release:skill": "node scripts/package-skill.mjs",
+    "check": "node --check bin/claude-recoverer.mjs && node --check src/cli/cli.mjs && node --check libexec/claude-recovery.mjs && node --check libexec/doctor.mjs && node --check libexec/account-recovery-v1.mjs && node --check libexec/cowork-portable-v1.mjs && node --check libexec/project-complete.mjs && node --check libexec/project-recovery-v2.mjs && node --check libexec/project-context-export.mjs && node --check libexec/project-context-inject.mjs && node --check libexec/project-context-verify.mjs && node --check libexec/project-context-verify-injection.mjs && node --check libexec/download-output.mjs && node --check scripts/package-skill.mjs",
+    "test": "node --test --test-concurrency=1",
+    "prepack": "npm run build:skill && npm run verify:skill"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

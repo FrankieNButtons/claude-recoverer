@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "fixture": "claude-recoverer-self-test",
+  "project": {
+    "id": "33333333-3333-4333-8333-333333333333",
+    "name": "Synthetic Project"
+  },
+  "conversation": {
+    "id": "44444444-4444-4444-8444-444444444444",
+    "title": "Synthetic Conversation"
+  },
+  "containsUserData": false
+}

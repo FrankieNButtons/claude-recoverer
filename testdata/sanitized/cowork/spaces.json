@@ -1,0 +1,18 @@
+{
+  "spaces": [
+    {
+      "id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "name": "Synthetic Project",
+      "folders": [
+        {
+          "path": "/synthetic/project"
+        }
+      ],
+      "projects": [],
+      "links": [],
+      "origin": "user",
+      "createdAt": 1767225600000,
+      "updatedAt": 1767225660000
+    }
+  ]
+}

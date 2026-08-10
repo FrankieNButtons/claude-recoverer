@@ -1,0 +1,13 @@
+{
+  "uuid": "33333333-3333-4333-8333-333333333333",
+  "name": "Synthetic Project",
+  "description": "Synthetic fixture without user data.",
+  "prompt_template": "Use synthetic instructions and only synthetic data.",
+  "docs": [
+    {
+      "uuid": "77777777-7777-4777-8777-777777777777",
+      "filename": "synthetic-knowledge.md",
+      "content": "# Synthetic knowledge\n\nThis is a sanitized Project document fixture.\n"
+    }
+  ]
+}
