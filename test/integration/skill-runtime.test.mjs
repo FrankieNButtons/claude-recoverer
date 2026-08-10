@@ -70,7 +70,7 @@ test("Skill bundled runtime is self-contained and passes sandbox self-test", asy
         "utf8",
       ),
     );
-    assert.equal(manifest.version, "0.2.1-beta.1");
+    assert.equal(manifest.version, "0.2.1");
     assert.ok(manifest.files.length > 0);
   } finally {
     await rm(temporary, { recursive: true, force: true });

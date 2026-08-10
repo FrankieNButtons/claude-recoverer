@@ -17,7 +17,7 @@ Use this workflow to construct a portable recovery package from an official Clau
 Ask these questions in order. Do not start provider discovery, online requests, package writes, or Cowork changes while earlier inputs remain unresolved.
 
 1. Ask: "Do you have an official Claude full-account export directory or ZIP? It is the core data source for building a complete recovery package. Please provide its local path or attach the file."
-2. Ask: "Is there a signed-in browser that can still open claude.ai, view conversations or Projects, or download files, even if it can no longer create or continue conversations?" If yes, identify this as the best recovery condition: the official export supplies the main dataset, while the remaining login can supplement Project membership and online files.
+2. Ask: "Is there a signed-in browser that can still open claude.ai, view conversations or Projects, or download files, even if it can no longer create or continue conversations?" If yes, identify this as the best recovery condition: the official export supplies the main dataset, while the remaining login can supplement Project membership and online files. Do not select offline while the answer is unknown.
 3. If online enrichment is needed, ask: "May the recovery tool discover compatible local browser Profiles? Discovery will show only the Provider name, Profile name, and availability state. Nothing will be accessed until you explicitly select one." Follow [authentication.md](authentication.md) after consent.
 4. If automatic browser access is unavailable, say: "You may provide the absolute path to a user-created Netscape Cookie jar or restricted Cookie JSON file. Do not paste Cookie values. I will pass only the path to the AuthProvider/CLI and will not open, print, or summarize the file." The authentication module may read the file internally; the Agent must not access its plaintext values.
 5. Ask for the recovery-package output path and whether the scope is all content or named Project/conversation selections. Obtain one explicit authorization to construct the package. Treat any later Cowork import as a second, independent authorization.
@@ -29,8 +29,8 @@ Classify the available inputs before choosing commands:
 | Available sources | Classification | Allowed expectation |
 | --- | --- | --- |
 | Official export plus a login that can view or download | Best complete rescue | Use the export as the main dataset and the selected AuthProvider to supplement Project membership and original online files. |
-| Official export only | Offline recovery | Use `--membership-policy offline` to build a structurally valid package from official evidence without an AuthProvider or network access. The package is `complete: false`; do not invent Project membership or claim unavailable online binaries are original. |
-| View/download-capable login only | Partial online rescue | Recover only known resources for which sufficient identifiers and paths are available. Version 0.2.1-beta.1 does not perform bulk account rescue without an export. |
+| Official export only | Offline recovery | Only after the user confirms there is no usable login, refuses discovery, or explicitly accepts incompleteness, use `--membership-policy offline --acknowledge-incomplete-offline`. The package is structurally valid but `complete: false`; do not invent Project membership or original binaries. |
+| View/download-capable login only | Partial online rescue | Recover only known resources for which sufficient identifiers and paths are available. Version 0.2.1 does not perform bulk account rescue without an export. |
 | Neither source | Missing recovery data source | Stop and request an official export or an accessible authenticated source. |
 
 ## Required inputs
@@ -46,11 +46,16 @@ Do not request a password, API key, Cookie value, or copied request header.
 If the source is a ZIP, preserve the original and extract it into a private,
 user-approved directory before running CLI commands. Verify that the selected
 root contains `conversations.json`; do not pass the ZIP itself to `--export-dir`.
+Pass the preserved original path through `--export-zip` so its strict official
+filename remains available as Organization evidence even if the extracted root
+has an ordinary name.
 
 `account inventory` and `account prepare` require an explicitly selected
 authenticated Provider for `strict` and `best-effort`. With an export but no
-Provider, use `offline` only after the user accepts incomplete membership and
-online files. With a Provider but no export, route only known output metadata to
+Provider, do not infer that offline is desired. First ask about browser state,
+request discovery permission, and let the user select a Provider. Use offline
+only after explicit acceptance and pass `--acknowledge-incomplete-offline`.
+With a Provider but no export, route only known output metadata to
 [output-recovery.md](output-recovery.md).
 
 ## Organization resolution
@@ -84,6 +89,7 @@ Set `CLI` to the absolute bundled launcher path.
    node "$CLI" account inventory \
      --auth-provider PROVIDER-ID \
      --export-dir /absolute/export \
+     --export-zip /absolute/data-organization-export.zip \
      --membership-policy strict \
      --membership-concurrency 2
    ```
@@ -94,6 +100,7 @@ Set `CLI` to the absolute bundled launcher path.
    node "$CLI" account prepare \
      --auth-provider PROVIDER-ID \
      --export-dir /absolute/export \
+     --export-zip /absolute/data-organization-export.zip \
      --bundle-dir /absolute/account-package \
      --projects all \
      --conversations all \
@@ -143,8 +150,12 @@ all selected Projects, records each failure, and creates an incomplete package.
 The default `strict` policy also waits for every selected Project, then returns
 `PROJECT_MEMBERSHIP_INCOMPLETE` and leaves the formal destination unchanged when
 any required membership evidence failed.
-Use `--membership-policy offline` without any Provider to prohibit all network
-access. `--membership-concurrency` defaults to 2 and accepts 1–8; it does not
+Use `--membership-policy offline --acknowledge-incomplete-offline` without any
+Provider only after the user explicitly accepts incomplete offline recovery. It
+prohibits all network access, preserves output metadata, marks references
+`blocked`, schedules zero download tasks, and emits one aggregate preparation
+progress record rather than one failure per output. `--membership-concurrency`
+defaults to 2 and accepts 1–8; it does not
 change `--concurrency`, which continues to control output downloads.
 
 ## Classification and completeness
@@ -172,6 +183,19 @@ change `--concurrency`, which continues to control output downloads.
 Missing, failed, blocked, and unavailable output records and incomplete Project
 context reduce completeness without making `ok` false. Referenced files that
 are absent, outside the package, or hash-invalid remain structural failures.
+
+New output provenance records the fetch key, remote path, and every resource UUID
+that referenced that task. One UUID is `identity-exact`. Multiple UUIDs sharing
+one conversation path form one `shared-path` task and are
+`identity-ambiguous`: the physical binary is recoverable, but the package does
+not claim that each UUID's historical version was independently downloaded.
+Therefore ambiguous references can satisfy `recoveryOutputsComplete` but not
+`originalOutputsComplete`. Older schema-version-1 assets without provenance
+remain readable under their original completeness semantics.
+
+The schema and validator can represent a separately produced `reconstructed`
+asset, but version 0.2.1 has no supported automatic reconstruction command and does not
+execute exported JS, Python, or shell generation traces.
 
 An account package may be useful and fully restorable for active data when `activeComplete` is true even if inaccessible export-only outputs make `complete` false. Report both values.
 

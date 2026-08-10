@@ -10,6 +10,15 @@ const INCOMPLETE_STATUSES = new Set([
   "unavailable",
 ]);
 const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
+const FETCH_KEY_PATTERN = /^sha256:[0-9a-f]{64}$/i;
+const IDENTITY_STATUSES = new Set([
+  "identity-exact",
+  "identity-ambiguous",
+]);
+const PATH_SHARING_STATUSES = new Set([
+  "single-resource",
+  "shared-path",
+]);
 
 export function emptyOutputStatistics() {
   return {
@@ -39,6 +48,32 @@ export function mergeOutputStatistics(...values) {
   }
   merged.unavailable = merged.blocked + merged.missing + merged.failed;
   return merged;
+}
+
+export function emptyOutputTaskStatistics() {
+  return {
+    resourceReferences: 0,
+    downloadTasks: 0,
+    downloadedTasks: 0,
+    sharedPathGroups: 0,
+    ambiguousResourceReferences: 0,
+    legacyResourceReferences: 0,
+  };
+}
+
+export function mergeOutputTaskStatistics(...values) {
+  const merged = emptyOutputTaskStatistics();
+  for (const value of values) {
+    for (const key of Object.keys(merged)) {
+      merged[key] += value?.[key] ?? 0;
+    }
+  }
+  return merged;
+}
+
+export function outputFetchKey(conversationUuid, remotePath) {
+  const identity = `${conversationUuid}\0${remotePath}`;
+  return `sha256:${createHash("sha256").update(identity).digest("hex")}`;
 }
 
 function incompleteTerminalStatus(asset) {
@@ -148,6 +183,8 @@ export async function validateOutputAssets(options) {
   const errors = [];
   const incomplete = [];
   const outputs = emptyOutputStatistics();
+  const outputTasks = emptyOutputTaskStatistics();
+  const provenanceGroups = new Map();
   let checkedOutputs = 0;
   const conversations = Array.isArray(options.conversations)
     ? options.conversations
@@ -160,6 +197,7 @@ export async function validateOutputAssets(options) {
     }
     for (const output of conversationOutputs) {
       outputs.total += 1;
+      outputTasks.resourceReferences += 1;
       const asset = output?.asset;
       const terminal = outputTerminalStatus(asset);
       const label = [
@@ -171,6 +209,113 @@ export async function validateOutputAssets(options) {
         outputs.failed += 1;
         errors.push(`${label}: unsupported or malformed asset status`);
         continue;
+      }
+      const provenance = asset.provenance;
+      if (provenance === undefined) {
+        outputTasks.legacyResourceReferences += 1;
+      } else {
+        const provenanceErrors = [];
+        if (!provenance || typeof provenance !== "object" || Array.isArray(provenance)) {
+          provenanceErrors.push("provenance must be an object");
+        } else {
+          if (provenance.schemaVersion !== 1) {
+            provenanceErrors.push("unsupported provenance schema");
+          }
+          if (
+            typeof provenance.fetchKey !== "string" ||
+            !FETCH_KEY_PATTERN.test(provenance.fetchKey)
+          ) {
+            provenanceErrors.push("invalid provenance fetchKey");
+          } else if (
+            typeof conversation?.sourceConversationUuid === "string" &&
+            typeof provenance.remotePath === "string" &&
+            provenance.fetchKey !== outputFetchKey(
+              conversation.sourceConversationUuid,
+              provenance.remotePath,
+            )
+          ) {
+            provenanceErrors.push("provenance fetchKey mismatch");
+          }
+          if (
+            typeof provenance.remotePath !== "string" ||
+            provenance.remotePath.length === 0 ||
+            provenance.remotePath !== output?.remotePath
+          ) {
+            provenanceErrors.push("provenance remotePath mismatch");
+          }
+          if (
+            !Array.isArray(provenance.resourceUuids) ||
+            provenance.resourceUuids.length === 0 ||
+            provenance.resourceUuids.some(
+              (uuid) => typeof uuid !== "string" || uuid.length === 0,
+            ) ||
+            new Set(provenance.resourceUuids).size !== provenance.resourceUuids.length ||
+            !provenance.resourceUuids.includes(output?.uuid)
+          ) {
+            provenanceErrors.push("invalid provenance resource UUIDs");
+          }
+          if (!IDENTITY_STATUSES.has(provenance.identity)) {
+            provenanceErrors.push("invalid provenance identity");
+          }
+          if (!PATH_SHARING_STATUSES.has(provenance.pathSharing)) {
+            provenanceErrors.push("invalid provenance path sharing");
+          }
+          if (typeof provenance.fetchAttempted !== "boolean") {
+            provenanceErrors.push("invalid provenance fetchAttempted flag");
+          }
+          const resourceCount = Array.isArray(provenance.resourceUuids)
+            ? provenance.resourceUuids.length
+            : 0;
+          if (
+            resourceCount === 1 &&
+            (provenance.identity !== "identity-exact" ||
+              provenance.pathSharing !== "single-resource")
+          ) {
+            provenanceErrors.push("single-resource provenance is inconsistent");
+          }
+          if (
+            resourceCount > 1 &&
+            (provenance.identity !== "identity-ambiguous" ||
+              provenance.pathSharing !== "shared-path")
+          ) {
+            provenanceErrors.push("shared-path provenance is inconsistent");
+          }
+        }
+        errors.push(...provenanceErrors.map((error) => `${label}: ${error}`));
+        if (provenanceErrors.length === 0) {
+          if (provenance.identity === "identity-ambiguous") {
+            outputTasks.ambiguousResourceReferences += 1;
+          }
+          const group = provenanceGroups.get(provenance.fetchKey) ?? {
+            fetchKey: provenance.fetchKey,
+            remotePath: provenance.remotePath,
+            resourceUuids: provenance.resourceUuids,
+            pathSharing: provenance.pathSharing,
+            identity: provenance.identity,
+            fetchAttempted: provenance.fetchAttempted,
+            outputUuids: [],
+            terminals: [],
+            relativePath: asset.relativePath ?? null,
+            bytes: asset.bytes ?? null,
+            sha256: asset.sha256 ?? null,
+          };
+          group.outputUuids.push(output.uuid);
+          group.terminals.push(terminal);
+          provenanceGroups.set(provenance.fetchKey, group);
+          if (
+            group.remotePath !== provenance.remotePath ||
+            JSON.stringify(group.resourceUuids) !==
+              JSON.stringify(provenance.resourceUuids) ||
+            group.pathSharing !== provenance.pathSharing ||
+            group.identity !== provenance.identity ||
+            group.fetchAttempted !== provenance.fetchAttempted ||
+            group.relativePath !== (asset.relativePath ?? null) ||
+            group.bytes !== (asset.bytes ?? null) ||
+            group.sha256 !== (asset.sha256 ?? null)
+          ) {
+            errors.push(`${label}: inconsistent shared provenance group`);
+          }
+        }
       }
       outputs[terminal] += 1;
       const available = AVAILABLE_STATUSES.has(asset.status);
@@ -193,9 +338,27 @@ export async function validateOutputAssets(options) {
       }
     }
   }
+  for (const group of provenanceGroups.values()) {
+    const expected = [...group.resourceUuids].sort();
+    const actual = [...group.outputUuids].sort();
+    if (JSON.stringify(expected) !== JSON.stringify(actual)) {
+      errors.push(`${group.fetchKey}: provenance resource group is incomplete`);
+    }
+    if (group.pathSharing === "shared-path") {
+      outputTasks.sharedPathGroups += 1;
+    }
+    if (group.fetchAttempted) {
+      outputTasks.downloadTasks += 1;
+      if (group.terminals.every((terminal) => terminal === "downloaded")) {
+        outputTasks.downloadedTasks += 1;
+      }
+    }
+  }
   outputs.unavailable = outputs.blocked + outputs.missing + outputs.failed;
   const originalOutputsComplete =
-    errors.length === 0 && outputs.total === outputs.downloaded;
+    errors.length === 0 &&
+    outputs.total === outputs.downloaded &&
+    outputTasks.ambiguousResourceReferences === 0;
   const recoveryOutputsComplete =
     errors.length === 0 &&
     outputs.total === outputs.downloaded + outputs.reconstructed;
@@ -207,6 +370,7 @@ export async function validateOutputAssets(options) {
     outputDownloadsComplete: originalOutputsComplete,
     checkedOutputs,
     outputs,
+    outputTasks,
     errors,
     incomplete,
   };

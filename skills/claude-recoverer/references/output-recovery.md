@@ -49,4 +49,11 @@ structural package error. Do not fabricate the binary. Importers copy only
 already validated `downloaded` or `reconstructed` assets and never replay an
 exported `create_file` operation during import. A separately produced
 reconstructed asset must retain reconstructed provenance and never count as an
-original download.
+original download. The current release has no supported automatic reconstruction
+command and never executes exported JS, Python, or shell generation traces.
+
+When several exported resource UUIDs share the same conversation and exact
+remote path, use one fetch task and one physical binary. Record the full UUID
+list as `shared-path` and `identity-ambiguous`; do not claim that each UUID was
+independently verified as a distinct historical version. Do not construct a
+nonexistent UUID-based download endpoint.

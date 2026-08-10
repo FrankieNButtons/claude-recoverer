@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="版本 0.2.1 beta 1" src="https://img.shields.io/badge/version-0.2.1--beta.1-6366f1">
+  <img alt="版本 0.2.1" src="https://img.shields.io/badge/version-0.2.1-6366f1">
   <img alt="Node.js 20 或更高版本" src="https://img.shields.io/badge/Node.js-%E2%89%A520-22c55e">
   <img alt="CLI 与 Agent Skill" src="https://img.shields.io/badge/interface-CLI%20%2B%20Agent%20Skill-06b6d4">
   <img alt="实验阶段" src="https://img.shields.io/badge/status-experimental-f59e0b">
@@ -34,9 +34,10 @@ Claude Organization 被禁用后，账号可能无法创建或继续对话，但
 1. 用户拥有 Claude 官方全账号导出数据；
 2. 已登录的浏览器仍可打开 Claude 页面、查看会话或 Projects、下载文件，但发起请求时会提示 `Your Organization has been disabled`。
 
-只有官方导出数据时仍应优先保存并检查原始数据，但版本 0.2.1-beta.1 在确认 Project
-归属并构建完整账号恢复包时仍要求用户明确选择认证 Provider。只有登录态而没有导出时，
-目前仅支持具备充分 ID 和路径信息的已知资源恢复。项目不会将这两种降级模式描述成完整救援。
+只有官方导出数据时仍应优先保存并检查原始数据。版本 0.2.1 只有在用户明确接受
+Project 归属和在线文件不完整后才允许离线归档。其他账号救援流程会先确认浏览器可用性、
+Provider 发现授权和明确选择，再决定是否离线。只有登录态而没有导出时，目前仅支持具备
+充分 ID 和路径信息的已知资源恢复。
 
 ## 可以恢复什么
 
@@ -56,7 +57,9 @@ Claude Organization 被禁用后，账号可能无法创建或继续对话，但
 - Cowork Transcript、原生 Space 元数据及选定的 Project 工作文件；
 - 哈希、完整性状态、幂等信息及回滚数据。
 
-如果原始输出文件已过期并返回 `404`，恢复包必须将其记录为不可用。若导出的执行记录中保留了确定性的生成脚本，可以生成替代文件，但重建结果绝不能标记成原始二进制文件。
+如果原始输出文件已过期并返回 `404`，恢复包会将其记录为不可用。Schema 和验证器可以
+表示由外部流程生成并带有明确 Provenance 的 `reconstructed` 文件，但本版本没有受支持的
+自动重建命令，也不会执行导出的 JS、Python 或 Shell 生成记录。重建结果绝不会标记为原始二进制文件。
 
 ## 恢复模型
 
@@ -72,6 +75,15 @@ flowchart LR
 ```
 
 恢复包构建和 Cowork 导入是两次相互独立的操作与授权。ZIP 是纯数据包，不包含 Cookie、浏览器数据库、OAuth 状态、账号配置或恢复程序。
+
+## 已知限制
+
+- Claude 已删除的历史输出可能返回 HTTP `404`。恢复包仍可保持结构有效但数据不完整，
+  且一个失败的下载任务可能对应多个缺失资源引用。
+- Shared-path 引用不能全部证明为彼此独立的历史二进制版本。
+- 本版本没有受支持的自动 reconstruction 命令。
+- Cowork Transcript 采用线性恢复，不保证原始会话分支拓扑。
+- `ok: true` 表示结构有效，不等于 `complete: true`。
 
 ## 运行要求
 
@@ -172,7 +184,7 @@ npm run verify:skill
 npm run release:skill
 ```
 
-`release:skill` 会生成 `dist/claude-recoverer-skill-v0.2.1-beta.1.zip` 和对应的
+`release:skill` 会生成 `dist/claude-recoverer-skill-v0.2.1.zip` 和对应的
 `.sha256` 文件。该命令会重新构建并校验 Runtime、拒绝本机元数据，将完成的
 ZIP 解压到隔离临时目录，并在成功报告前运行 Skill 自测。
 

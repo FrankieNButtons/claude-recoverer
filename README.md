@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.2.1 beta 1" src="https://img.shields.io/badge/version-0.2.1--beta.1-6366f1">
+  <img alt="Version 0.2.1" src="https://img.shields.io/badge/version-0.2.1-6366f1">
   <img alt="Node.js 20 or newer" src="https://img.shields.io/badge/Node.js-%E2%89%A520-22c55e">
   <img alt="CLI and Agent Skill" src="https://img.shields.io/badge/interface-CLI%20%2B%20Agent%20Skill-06b6d4">
   <img alt="Experimental" src="https://img.shields.io/badge/status-experimental-f59e0b">
@@ -34,11 +34,12 @@ The best currently known recovery condition is:
 1. an official full-account export is available; and
 2. a signed-in browser can still open Claude account pages, view conversations or Projects, and download files, even though prompts fail with `Your Organization has been disabled`.
 
-An export alone is still a valuable preserved source, but version 0.2.1-beta.1 requires
-an explicitly selected authentication provider to inventory membership and build
-the full account package. Login-only rescue is limited to known resources with
-sufficient identifiers and paths. These limitations are kept explicit rather
-than presenting either degraded mode as complete recovery.
+An export alone is still a valuable preserved source. Version 0.2.1 can
+archive it offline only after explicit acceptance of incomplete Project
+membership and online files. Account rescue otherwise pursues the best available
+result and requires browser availability, Provider discovery permission, and
+Provider selection to be resolved before choosing offline mode. Login-only rescue
+is limited to known resources with sufficient identifiers and paths.
 
 ## What it can recover
 
@@ -58,7 +59,11 @@ Recovery packages can contain:
 - Cowork transcripts, native Space metadata, and selected linked Project files;
 - hashes, completeness state, idempotence metadata, and rollback information.
 
-If an original output has expired and returns `404`, the package must record it as unavailable. A deterministic generator script found in the exported execution trace may be used to reconstruct a replacement, but reconstructed content must never be reported as the original binary.
+If an original output has expired and returns `404`, the package records it as
+unavailable. The schema and validator can represent an externally produced
+`reconstructed` asset with explicit provenance, but this release has no supported
+automatic reconstruction command and never executes exported JS, Python, or shell
+generation traces. Reconstructed content is never reported as the original binary.
 
 ## Recovery model
 
@@ -74,6 +79,18 @@ flowchart LR
 ```
 
 Package construction and Cowork import are intentionally separate actions. A package is pure data: it does not contain Cookies, browser databases, OAuth state, account configuration, or executable recovery tools.
+
+## Known limitations
+
+- Claude may return HTTP `404` for deleted historical outputs. The resulting
+  package can remain structurally valid while incomplete, and one failed
+  download task may correspond to multiple missing resource references.
+- Shared-path references cannot all be proven to represent independent
+  historical binary versions.
+- This release has no supported automatic reconstruction command.
+- Cowork transcript recovery is linear and does not guarantee the original
+  conversation branch topology.
+- `ok: true` means structurally valid; it does not mean `complete: true`.
 
 ## Requirements
 
@@ -115,8 +132,8 @@ claude-recoverer doctor \
 
 claude-recoverer account prepare \
   --auth-provider <provider-id> \
-  --organization-id <organization-uuid> \
   --export-dir /absolute/path/to/claude-export \
+  --export-zip /absolute/path/to/data-organization-export.zip \
   --bundle-dir /absolute/path/to/recovery-package
 
 claude-recoverer account validate \
@@ -174,7 +191,7 @@ npm run verify:skill
 npm run release:skill
 ```
 
-`release:skill` produces `dist/claude-recoverer-skill-v0.2.1-beta.1.zip` and a
+`release:skill` produces `dist/claude-recoverer-skill-v0.2.1.zip` and a
 matching `.sha256` file. It rebuilds the hashed runtime, rejects local metadata,
 extracts the finished archive into an isolated temporary directory, and runs the
 Skill self-test before reporting success.

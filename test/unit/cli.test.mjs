@@ -16,7 +16,7 @@ test("CLI version and help use stable structured output", () => {
   assert.deepEqual(JSON.parse(version.stdout), {
     status: "ok",
     name: "claude-recoverer",
-    version: "0.2.1-beta.1",
+    version: "0.2.1",
     node: process.version,
   });
   const help = run(["--help", "--json"]);
@@ -25,6 +25,13 @@ test("CLI version and help use stable structured output", () => {
   assert.equal(report.status, "ok");
   assert.equal(report.commands.auth.includes("authentication"), true);
   assert.equal(report.commands.selfTest.includes("unsupported"), true);
+});
+
+test("account help exposes the explicit offline acknowledgement guard", () => {
+  const result = run(["account", "--help"]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /--acknowledge-incomplete-offline/);
+  assert.match(result.stdout, /Required for offline account inventory\/prepare/);
 });
 
 test("live Cowork self-test is explicitly unsupported", () => {

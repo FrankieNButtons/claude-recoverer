@@ -38,6 +38,7 @@ import { safeErrorResult } from "../src/core/errors.mjs";
 import { exitCodeFor } from "../src/cli/exit-codes.mjs";
 import {
   emptyOutputStatistics,
+  emptyOutputTaskStatistics,
   validateOutputAssets,
 } from "../src/packages/output-validation.mjs";
 import {
@@ -586,6 +587,7 @@ async function prepareProject(options, session) {
     originalOutputsComplete: outputValidation.originalOutputsComplete,
     recoveryOutputsComplete: outputValidation.recoveryOutputsComplete,
     outputs: outputValidation.outputs,
+    outputTasks: outputValidation.outputTasks,
     failedOutputs,
     excludedDeletedConversations: true,
   };
@@ -614,6 +616,7 @@ async function prepareProject(options, session) {
     originalOutputsComplete: manifest.originalOutputsComplete,
     recoveryOutputsComplete: manifest.recoveryOutputsComplete,
     outputs: manifest.outputs,
+    outputTasks: manifest.outputTasks,
     failedOutputs,
   };
 }
@@ -1075,6 +1078,7 @@ async function validateBundle(options) {
       recoveryOutputsComplete: false,
       outputDownloadsComplete: false,
       outputs: emptyOutputStatistics(),
+      outputTasks: emptyOutputTaskStatistics(),
       incomplete: [],
       errors: schemaErrors,
     };

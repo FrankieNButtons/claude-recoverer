@@ -7,7 +7,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.2.1-beta.1] - 2026-08-10
+## [0.2.1] - 2026-08-10
 
 ### Added
 
@@ -26,7 +26,13 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   completeness results.
 - Strict package requirements for complete data, original outputs, and Project
   context while default packing remains available for valid incomplete bundles.
-- A self-contained Skill runtime containing 45 files.
+- Explicitly acknowledged offline preparation that performs no online download
+  work and records unavailable online assets as blocked.
+- Output provenance that distinguishes exact resource identity from shared-path,
+  identity-ambiguous references while retaining one physical binary per fetch.
+- Separate reporting for resource references, download tasks, shared-path groups,
+  ambiguous references, and legacy references.
+- A self-contained, hashed Skill runtime and isolated release verification.
 
 ### Fixed
 
@@ -37,6 +43,12 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a structurally valid package fail validation or default packing.
 - Cowork import no longer recreates generated text files from exported
   `create_file` tool calls; it copies only validated packaged assets.
+- Account rescue does not select offline mode while browser availability or
+  Provider choice is unresolved.
+- Original export ZIP evidence survives extraction-directory renaming for
+  Organization resolution.
+- Shared output paths are fetched once while preserving every resource reference
+  and its provenance.
 
 ### Validation
 
@@ -45,24 +57,29 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   package creation, and no Cowork mutation. Account-specific identifiers,
   names, content, and statistics are intentionally excluded from this record.
 
+### Compatibility
+
+- Account, Project, conversation, and ZIP package schema versions remain `1`.
+- Existing assets without provenance remain readable. Identity-ambiguous
+  shared-path references can satisfy recovery completeness but not independent
+  original-output identity.
+- Stable validate, list, pack, and import fields remain supported.
+
 ### Known limitations
 
-- An Agent may choose offline mode too early when browser state has not been
-  confirmed.
-- Renaming an extracted export directory can prevent stable propagation of the
-  original ZIP as Organization-resolution evidence.
-- Offline preparation still walks every download task and can produce verbose
-  logs.
-- A conversation and remote path can map to multiple resource UUIDs; identity
-  and provenance are not yet represented separately.
-- The package schema accepts reconstructed assets, but no supported automatic
-  reconstruction command is available yet.
-- Import compiles messages linearly and does not guarantee branch-topology
-  fidelity.
-- Historical output HTTP 404 responses produce structurally valid but
-  incomplete recovery packages.
-- Package packing intentionally refuses to overwrite an existing ZIP by
-  default; this is expected safety behavior.
+- Claude may return HTTP 404 for deleted historical outputs. Such results remain
+  structurally valid but incomplete, and one failed download task may correspond
+  to multiple missing resource references.
+- Shared-path references cannot all be proven to represent independent historical
+  binary versions.
+- The validator can represent externally produced reconstructed assets, but this
+  release has no supported automatic reconstruction command and never executes
+  exported generation scripts.
+- Cowork transcript compilation remains linear and does not guarantee original
+  conversation branch-topology fidelity.
+- `ok: true` means the package is structurally valid; it does not imply
+  `complete: true`.
+- Package packing intentionally refuses to overwrite an existing ZIP by default.
 
 ## [0.2.0] - 2026-08-10
 
@@ -98,6 +115,6 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   implemented despite their documented recovery classifications.
 - Other Cowork platforms, including OpenWork, are not supported.
 
-[Unreleased]: https://github.com/FrankieNButtons/claude-recoverer/compare/v0.2.1-beta.1...HEAD
-[0.2.1-beta.1]: https://github.com/FrankieNButtons/claude-recoverer/releases/tag/v0.2.1-beta.1
+[Unreleased]: https://github.com/FrankieNButtons/claude-recoverer/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/FrankieNButtons/claude-recoverer/releases/tag/v0.2.1
 [0.2.0]: https://github.com/FrankieNButtons/claude-recoverer/releases/tag/v0.2.0

@@ -1,6 +1,8 @@
 import {
   emptyOutputStatistics,
+  emptyOutputTaskStatistics,
   mergeOutputStatistics,
+  mergeOutputTaskStatistics,
 } from "./output-validation.mjs";
 
 export function emptyProjectContextStatistics() {
@@ -18,9 +20,11 @@ export function emptyProjectContextStatistics() {
 export function deriveAccountCompleteness(options) {
   const allOutputs = mergeOutputStatistics(...(options.allOutputs ?? []));
   const activeOutputs = mergeOutputStatistics(...(options.activeOutputs ?? []));
+  const outputTasks = mergeOutputTaskStatistics(...(options.outputTasks ?? []));
   const projectContexts = options.projectContexts ?? emptyProjectContextStatistics();
   const originalOutputsComplete =
-    allOutputs.total === allOutputs.downloaded;
+    allOutputs.total === allOutputs.downloaded &&
+    outputTasks.ambiguousResourceReferences === 0;
   const recoveryOutputsComplete =
     allOutputs.total === allOutputs.downloaded + allOutputs.reconstructed;
   const activeOutputsComplete =
@@ -43,8 +47,14 @@ export function deriveAccountCompleteness(options) {
     projectContextsComplete,
     outputs: allOutputs,
     activeOutputs,
+    outputTasks,
     projectContexts,
   };
 }
 
-export { emptyOutputStatistics, mergeOutputStatistics };
+export {
+  emptyOutputStatistics,
+  emptyOutputTaskStatistics,
+  mergeOutputStatistics,
+  mergeOutputTaskStatistics,
+};

@@ -49,6 +49,19 @@ again to `total`. A reconstructed asset can satisfy
 `recoveryOutputsComplete`, but never `originalOutputsComplete` or the legacy
 derived `outputDownloadsComplete` field.
 
+Output task statistics separately report `resourceReferences`, `downloadTasks`,
+`downloadedTasks`, `sharedPathGroups`, and `ambiguousResourceReferences`.
+`legacyResourceReferences` counts readable schema-version-1 records created
+before provenance was introduced. A shared path is fetched once even when
+several resource UUIDs reference it. Those references are identity-ambiguous,
+so a successful shared-path fetch can satisfy `recoveryOutputsComplete` but not
+`originalOutputsComplete`; it must never be described as independently recovered
+historical versions.
+
+The validator accepts a correctly referenced and hashed `reconstructed` asset,
+but this release does not provide an automatic reconstruction command and never
+executes exported generation scripts.
+
 An unavailable output, an original endpoint returning 404/410, or incomplete
 Project context makes the package incomplete without making it structurally
 invalid. A missing referenced file, path escape, malformed status, invalid

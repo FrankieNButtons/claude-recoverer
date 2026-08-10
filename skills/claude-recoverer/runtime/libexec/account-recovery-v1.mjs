@@ -45,6 +45,7 @@ import {
   emptyProjectContextStatistics,
 } from "../src/packages/completeness.mjs";
 import {
+  outputFetchKey,
   validateOutputAssets,
   validatePackageReference,
 } from "../src/packages/output-validation.mjs";
@@ -131,6 +132,8 @@ Other:
                               Membership concurrency; default 2 (range 1-8)
   --membership-policy strict|best-effort|offline
                               Membership behavior; default strict
+  --acknowledge-incomplete-offline
+                              Required for offline account inventory/prepare
   --timeout-ms NUMBER          Request total timeout budget; default 30000
   --allow-missing-outputs      Import conversations with unavailable outputs
   --allow-incomplete-project-context
@@ -168,6 +171,7 @@ function parseArgs(argv) {
     concurrency: 4,
     membershipConcurrency: 2,
     membershipPolicy: "strict",
+    acknowledgeIncompleteOffline: false,
     timeoutMs: 30000,
     force: false,
     allowMissingOutputs: false,
@@ -236,6 +240,10 @@ function parseArgs(argv) {
       options.allowIncompleteProjectContext = true;
       continue;
     }
+    if (argument === "--acknowledge-incomplete-offline") {
+      options.acknowledgeIncompleteOffline = true;
+      continue;
+    }
     if (argument === "--require-complete") {
       options.requireComplete = true;
       continue;
@@ -283,6 +291,31 @@ function parseArgs(argv) {
   }
   if (!["strict", "best-effort", "offline"].includes(options.membershipPolicy)) {
     throw new Error("--membership-policy must be strict, best-effort, or offline");
+  }
+  if (
+    ["inventory", "prepare"].includes(command) &&
+    options.membershipPolicy === "offline" &&
+    !options.acknowledgeIncompleteOffline
+  ) {
+    throw new RecoveryError(
+      "Offline account recovery requires explicit acceptance of incomplete data",
+      {
+        status: "needsInput",
+        code: "OFFLINE_INCOMPLETE_ACKNOWLEDGEMENT_REQUIRED",
+        diagnostics: {
+          requiredFlag: "--acknowledge-incomplete-offline",
+          membershipPolicy: "offline",
+        },
+      },
+    );
+  }
+  if (
+    options.acknowledgeIncompleteOffline &&
+    options.membershipPolicy !== "offline"
+  ) {
+    throw new Error(
+      "--acknowledge-incomplete-offline requires --membership-policy offline",
+    );
   }
   for (const property of [
     "exportDir",
@@ -629,6 +662,22 @@ async function downloadTask(task, session, options) {
     };
   }
 }
+
+function taskProvenance(task, fetchAttempted) {
+  const resourceUuids = task.targets
+    .map((target) => target.fileUuid)
+    .sort();
+  const sharedPath = resourceUuids.length > 1;
+  return {
+    schemaVersion: 1,
+    fetchKey: task.fetchKey,
+    remotePath: task.output.remotePath,
+    resourceUuids,
+    pathSharing: sharedPath ? "shared-path" : "single-resource",
+    identity: sharedPath ? "identity-ambiguous" : "identity-exact",
+    fetchAttempted,
+  };
+}
 async function runPool(tasks, concurrency, worker) {
   const results = new Array(tasks.length);
   let cursor = 0;
@@ -768,6 +817,7 @@ async function writeProjectBundle(context) {
     originalOutputsComplete: outputValidation.originalOutputsComplete,
     recoveryOutputsComplete: outputValidation.recoveryOutputsComplete,
     outputs: outputValidation.outputs,
+    outputTasks: outputValidation.outputTasks,
     failedOutputs,
     excludedDeletedConversations: true,
   };
@@ -843,6 +893,7 @@ async function writeStandaloneBundle(context) {
     originalOutputsComplete: outputValidation.originalOutputsComplete,
     recoveryOutputsComplete: outputValidation.recoveryOutputsComplete,
     outputs: outputValidation.outputs,
+    outputTasks: outputValidation.outputTasks,
     failedOutputs,
   };
   await writeJsonAtomic(join(bundleRoot, "conversation.json"), normalized);
@@ -998,6 +1049,7 @@ async function buildPreparedAccount(options, session, source = null) {
       } else {
         const task = {
           conversationUuid: conversation.uuid,
+          fetchKey: outputFetchKey(conversation.uuid, output.remotePath),
           output,
           bundleRoot,
           destination,
@@ -1009,27 +1061,48 @@ async function buildPreparedAccount(options, session, source = null) {
       }
     }
   }
-  process.stdout.write(
-    `${JSON.stringify({ phase: "prepare", projects: selectedProjects.length, conversations: selectedConversations.length, outputs: tasks.length })}\n`,
+  const resourceReferences = tasks.reduce(
+    (total, task) => total + task.targets.length,
+    0,
   );
-  const downloadResults = await runPool(
-    tasks,
-    options.concurrency,
-    async (task) => {
-      const asset = options.membershipPolicy === "offline"
-        ? {
-            status: "failed",
-            relativePath: null,
-            errorCode: "OFFLINE_NETWORK_DISABLED",
-            error: "Offline membership policy disabled network access",
-          }
-        : await downloadTask(task, session, options);
+  let downloadResults;
+  if (options.membershipPolicy === "offline") {
+    downloadResults = [];
+    for (const task of tasks) {
+      const asset = {
+        status: "blocked",
+        relativePath: null,
+        errorCode: "OFFLINE_RECOVERY_NOT_ATTEMPTED",
+        error: "Online output recovery was not attempted in offline mode",
+        provenance: taskProvenance(task, false),
+      };
       for (const target of task.targets) {
         target.assetMap.set(target.fileUuid, asset);
       }
-      return asset;
-    },
-  );
+    }
+    process.stdout.write(
+      `${JSON.stringify({ phase: "prepare", mode: "offline", projects: selectedProjects.length, conversations: selectedConversations.length, resourceReferences, downloadTasks: 0, blocked: resourceReferences })}\n`,
+    );
+  } else {
+    process.stdout.write(
+      `${JSON.stringify({ phase: "prepare", mode: "online", projects: selectedProjects.length, conversations: selectedConversations.length, resourceReferences, downloadTasks: tasks.length })}\n`,
+    );
+    downloadResults = await runPool(
+      tasks,
+      options.concurrency,
+      async (task) => {
+        const result = await downloadTask(task, session, options);
+        const asset = {
+          ...result,
+          provenance: taskProvenance(task, true),
+        };
+        for (const target of task.targets) {
+          target.assetMap.set(target.fileUuid, asset);
+        }
+        return asset;
+      },
+    );
+  }
   const projectEntries = [];
   for (const project of selectedProjects) {
     const apiProject = auth.membership.find(
@@ -1120,6 +1193,7 @@ async function buildPreparedAccount(options, session, source = null) {
       outputDownloadsComplete: written.manifest.outputDownloadsComplete,
       originalOutputsComplete: written.manifest.originalOutputsComplete,
       recoveryOutputsComplete: written.manifest.recoveryOutputsComplete,
+      outputTasks: written.manifest.outputTasks,
       contextPath: relativePosix(options.bundleDir, contextRoot),
       contextComplete: contextResult.complete,
       contextCaptureError,
@@ -1161,6 +1235,7 @@ async function buildPreparedAccount(options, session, source = null) {
       outputDownloadsComplete: standaloneManifest.outputDownloadsComplete,
       originalOutputsComplete: standaloneManifest.originalOutputsComplete,
       recoveryOutputsComplete: standaloneManifest.recoveryOutputsComplete,
+      outputTasks: standaloneManifest.outputTasks,
     };
     if (classification === "unclassified") unclassifiedEntries.push(entry);
     else standaloneEntries.push(entry);
@@ -1187,7 +1262,7 @@ async function buildPreparedAccount(options, session, source = null) {
     }
   }
   const failedDownloads = tasks.flatMap((task, index) =>
-    downloadResults[index].status === "failed"
+    downloadResults[index]?.status === "failed"
       ? [
           {
             conversationUuid: task.conversationUuid,
@@ -1207,6 +1282,9 @@ async function buildPreparedAccount(options, session, source = null) {
     organizationSource: options.organizationResolution.source,
     organizationDiagnostics: options.organizationResolution.diagnostics,
     sourceExportDirectoryName: basename(options.exportDir),
+    sourceExportArchiveName: options.exportArchivePath
+      ? basename(options.exportArchivePath)
+      : null,
     selection: {
       projects: options.projects,
       conversations: options.conversations,
@@ -1266,6 +1344,7 @@ async function buildPreparedAccount(options, session, source = null) {
     projectContextsComplete: preparedValidation.projectContextsComplete,
     outputs: preparedValidation.outputs,
     activeOutputs: preparedValidation.activeOutputs,
+    outputTasks: preparedValidation.outputTasks,
     projectContexts: preparedValidation.projectContexts,
   });
   await writeJsonAtomic(join(options.bundleDir, "manifest.json"), manifest);
@@ -1292,10 +1371,11 @@ async function buildPreparedAccount(options, session, source = null) {
     missingFromExport: membership.missingFromExport,
   });
   await writeJsonAtomic(join(options.bundleDir, "reports", "downloads.json"), {
-    total: tasks.length,
+    total: preparedValidation.outputTasks.downloadTasks,
     downloaded: downloadResults.filter((item) => item.status === "downloaded").length,
     failed: failedDownloads,
     outputs: preparedValidation.outputs,
+    outputTasks: preparedValidation.outputTasks,
   });
   const importGuide = `# Claude account recovery package\n\n` +
     `This package contains ${projectEntries.length} independent Project bundles and ` +
@@ -1323,6 +1403,7 @@ async function buildPreparedAccount(options, session, source = null) {
     originalOutputsComplete: manifest.originalOutputsComplete,
     recoveryOutputsComplete: manifest.recoveryOutputsComplete,
     outputs: manifest.outputs,
+    outputTasks: manifest.outputTasks,
     projectContextsComplete: manifest.projectContextsComplete,
     projectContexts: manifest.projectContexts,
     projectContextCount: manifest.projectContextCount,
@@ -1582,6 +1663,7 @@ async function validateAccountRoot(root, manifest) {
   const activeIncomplete = [];
   const allOutputStatistics = [];
   const activeOutputStatistics = [];
+  const allOutputTaskStatistics = [];
   const projectContexts = emptyProjectContextStatistics();
   let outputValidationOk = true;
   if (manifest.schemaVersion !== 1) {
@@ -1627,6 +1709,7 @@ async function validateAccountRoot(root, manifest) {
     if (result?.outputs) {
       allOutputStatistics.push(result.outputs);
       activeOutputStatistics.push(result.outputs);
+      allOutputTaskStatistics.push(result.outputTasks);
     }
     if (!result?.recoveryOutputsComplete) {
       const label = `Project outputs: ${project.name}`;
@@ -1665,6 +1748,7 @@ async function validateAccountRoot(root, manifest) {
     errors.push(...result.errors);
     if (!result.ok) outputValidationOk = false;
     allOutputStatistics.push(result.outputs);
+    allOutputTaskStatistics.push(result.outputTasks);
     if (standalone.classification === "confirmed-standalone") {
       activeOutputStatistics.push(result.outputs);
     }
@@ -1698,6 +1782,7 @@ async function validateAccountRoot(root, manifest) {
     errors.push(...result.errors);
     if (!result.ok) outputValidationOk = false;
     allOutputStatistics.push(result.outputs);
+    allOutputTaskStatistics.push(result.outputTasks);
     incomplete.push(...result.incomplete);
     activeIncomplete.push(...result.incomplete);
   }
@@ -1709,6 +1794,7 @@ async function validateAccountRoot(root, manifest) {
   const derived = deriveAccountCompleteness({
     allOutputs: allOutputStatistics,
     activeOutputs: activeOutputStatistics,
+    outputTasks: allOutputTaskStatistics,
     projectContexts,
     membershipComplete: manifest.membershipComplete,
     hasUnclassified: (manifest.unclassifiedConversations ?? []).length > 0,
@@ -1736,6 +1822,7 @@ async function validateAccountRoot(root, manifest) {
     projectContextsComplete,
     outputs: derived.outputs,
     activeOutputs: derived.activeOutputs,
+    outputTasks: derived.outputTasks,
     projectContexts,
     phase: "validate",
     root,
@@ -1782,6 +1869,7 @@ async function listAccount(options) {
       recoveryOutputsComplete: validation.recoveryOutputsComplete,
       outputDownloadsComplete: validation.outputDownloadsComplete,
       outputs: validation.outputs,
+      outputTasks: validation.outputTasks,
       activeOutputs: validation.activeOutputs,
       membershipStatus: opened.manifest.membershipStatus ?? null,
       membershipComplete: opened.manifest.membershipComplete ?? null,
@@ -1853,6 +1941,7 @@ async function packAccount(options) {
     outputDownloadsComplete: validation.outputDownloadsComplete,
     projectContextsComplete: validation.projectContextsComplete,
     outputs: validation.outputs,
+    outputTasks: validation.outputTasks,
     projectContexts: validation.projectContexts,
     incomplete: validation.incomplete,
     activeIncomplete: validation.activeIncomplete,

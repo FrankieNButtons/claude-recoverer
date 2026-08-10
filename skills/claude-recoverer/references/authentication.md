@@ -9,6 +9,10 @@ Before discovery, ask:
 > Is there a local browser session that can still access claude.ai? The recovery tool can try a temporary copy of a supported browser profile without showing Cookie values. If automatic browser access is unavailable, you may provide the path to a local Cookie jar that you created; the Agent will not open or display its contents.
 
 Do not run discovery until the user permits it. Discovery is not authorization to access a Profile.
+Do not choose offline merely because no Provider has been selected yet. Resolve
+browser availability, request discovery permission, and let the user select a
+Provider first. Offline account rescue is permitted only after the user confirms
+no usable login, refuses discovery, or explicitly accepts an incomplete result.
 
 ## Privacy contract
 

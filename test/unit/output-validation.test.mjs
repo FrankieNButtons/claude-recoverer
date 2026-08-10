@@ -4,7 +4,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { validateOutputAssets } from "../../src/packages/output-validation.mjs";
+import {
+  outputFetchKey,
+  validateOutputAssets,
+} from "../../src/packages/output-validation.mjs";
 
 function conversation(asset, suffix = "one") {
   return {
@@ -121,6 +124,184 @@ test("reconstructed asset completes recovery but never original outputs", async 
     assert.equal(result.recoveryOutputsComplete, true);
     assert.equal(result.originalOutputsComplete, false);
     assert.equal(result.outputDownloadsComplete, false);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("one path and one UUID have exact output provenance", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-output-exact-"));
+  const conversationUuid = "11111111-1111-4111-8111-111111111111";
+  const outputUuid = "22222222-2222-4222-8222-222222222222";
+  const remotePath = "/mnt/user-data/outputs/exact.txt";
+  try {
+    const bytes = Buffer.from("synthetic exact output\n");
+    await mkdir(join(temporary, "assets"), { recursive: true });
+    await writeFile(join(temporary, "assets", "exact.txt"), bytes);
+    const result = await validateOutputAssets({
+      bundleRoot: temporary,
+      conversations: [{
+        sourceConversationUuid: conversationUuid,
+        outputs: [{
+          uuid: outputUuid,
+          remotePath,
+          fileName: "exact.txt",
+          asset: {
+            status: "downloaded",
+            relativePath: "assets/exact.txt",
+            bytes: bytes.length,
+            sha256: createHash("sha256").update(bytes).digest("hex"),
+            provenance: {
+              schemaVersion: 1,
+              fetchKey: outputFetchKey(conversationUuid, remotePath),
+              remotePath,
+              resourceUuids: [outputUuid],
+              pathSharing: "single-resource",
+              identity: "identity-exact",
+              fetchAttempted: true,
+            },
+          },
+        }],
+      }],
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.originalOutputsComplete, true);
+    assert.deepEqual(result.outputTasks, {
+      resourceReferences: 1,
+      downloadTasks: 1,
+      downloadedTasks: 1,
+      sharedPathGroups: 0,
+      ambiguousResourceReferences: 0,
+      legacyResourceReferences: 0,
+    });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("one path and three UUIDs share one successful ambiguous fetch", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-output-shared-"));
+  const conversationUuid = "11111111-1111-4111-8111-111111111111";
+  const remotePath = "/mnt/user-data/outputs/shared.txt";
+  const resourceUuids = [
+    "22222222-2222-4222-8222-222222222221",
+    "22222222-2222-4222-8222-222222222222",
+    "22222222-2222-4222-8222-222222222223",
+  ];
+  try {
+    const bytes = Buffer.from("synthetic shared output\n");
+    await mkdir(join(temporary, "assets"), { recursive: true });
+    await writeFile(join(temporary, "assets", "shared.txt"), bytes);
+    const provenance = {
+      schemaVersion: 1,
+      fetchKey: outputFetchKey(conversationUuid, remotePath),
+      remotePath,
+      resourceUuids,
+      pathSharing: "shared-path",
+      identity: "identity-ambiguous",
+      fetchAttempted: true,
+    };
+    const result = await validateOutputAssets({
+      bundleRoot: temporary,
+      conversations: [{
+        sourceConversationUuid: conversationUuid,
+        outputs: resourceUuids.map((uuid) => ({
+          uuid,
+          remotePath,
+          fileName: "shared.txt",
+          asset: {
+            status: "downloaded",
+            relativePath: "assets/shared.txt",
+            bytes: bytes.length,
+            sha256: createHash("sha256").update(bytes).digest("hex"),
+            provenance,
+          },
+        })),
+      }],
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.recoveryOutputsComplete, true);
+    assert.equal(result.originalOutputsComplete, false);
+    assert.deepEqual(result.outputTasks, {
+      resourceReferences: 3,
+      downloadTasks: 1,
+      downloadedTasks: 1,
+      sharedPathGroups: 1,
+      ambiguousResourceReferences: 3,
+      legacyResourceReferences: 0,
+    });
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("shared-path HTTP 404 is one missing task for three resource references", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-output-shared-404-"));
+  const conversationUuid = "11111111-1111-4111-8111-111111111111";
+  const remotePath = "/mnt/user-data/outputs/shared-missing.txt";
+  const resourceUuids = [
+    "22222222-2222-4222-8222-222222222221",
+    "22222222-2222-4222-8222-222222222222",
+    "22222222-2222-4222-8222-222222222223",
+  ];
+  try {
+    const provenance = {
+      schemaVersion: 1,
+      fetchKey: outputFetchKey(conversationUuid, remotePath),
+      remotePath,
+      resourceUuids,
+      pathSharing: "shared-path",
+      identity: "identity-ambiguous",
+      fetchAttempted: true,
+    };
+    const result = await validateOutputAssets({
+      bundleRoot: temporary,
+      conversations: [{
+        sourceConversationUuid: conversationUuid,
+        outputs: resourceUuids.map((uuid) => ({
+          uuid,
+          remotePath,
+          fileName: "shared-missing.txt",
+          asset: {
+            status: "failed",
+            relativePath: null,
+            httpStatus: 404,
+            error: "Synthetic HTTP 404",
+            provenance,
+          },
+        })),
+      }],
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.outputs.missing, 3);
+    assert.equal(result.outputTasks.downloadTasks, 1);
+    assert.equal(result.outputTasks.downloadedTasks, 0);
+    assert.equal(result.outputTasks.sharedPathGroups, 1);
+    assert.equal(result.outputTasks.ambiguousResourceReferences, 3);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("legacy downloaded assets remain compatible without provenance", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-output-legacy-"));
+  try {
+    const bytes = Buffer.from("synthetic legacy output\n");
+    await mkdir(join(temporary, "assets"), { recursive: true });
+    await writeFile(join(temporary, "assets", "legacy.txt"), bytes);
+    const result = await validateOutputAssets({
+      bundleRoot: temporary,
+      conversations: [conversation({
+        status: "downloaded",
+        relativePath: "assets/legacy.txt",
+        bytes: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      }, "legacy")],
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.originalOutputsComplete, true);
+    assert.equal(result.outputTasks.legacyResourceReferences, 1);
+    assert.equal(result.outputTasks.downloadTasks, 0);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

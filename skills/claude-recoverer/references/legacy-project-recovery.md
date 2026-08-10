@@ -32,4 +32,8 @@ node "$CLI" project apply \
 
 Validate again and inventory Cowork after applying.
 
-Do not invoke the generator-replay script as a general recovery tool. Its current implementation contains task-specific reconstruction logic. If an original output is unavailable, preserve the failure unless the user explicitly authorizes a clearly labeled reconstruction experiment.
+The current CLI has no supported reconstruction command. Do not execute exported
+JS, Python, or shell generation traces. If an original output is unavailable,
+preserve the failure. The schema can represent an externally produced,
+explicitly labeled reconstructed asset, but producing one is outside this
+release workflow.

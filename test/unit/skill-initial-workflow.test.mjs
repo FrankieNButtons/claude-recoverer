@@ -57,12 +57,38 @@ test("account rescue reference defines all source classifications and split auth
   assert.doesNotMatch(rescue, /--auth-provider PROVIDER-ID \\\n\s+--organization-id UUID/);
   assert.match(
     rescue,
-    /--membership-policy offline.*without an AuthProvider or network access/,
+    /--membership-policy offline --acknowledge-incomplete-offline/,
   );
   assert.match(
     rescue,
     /does not perform bulk account rescue without an export/,
   );
+});
+
+test("offline rescue cannot precede browser and Provider decisions", async () => {
+  const [skill, rescue, authentication] = await Promise.all([
+    readSkillFile("SKILL.md"),
+    readSkillFile("references", "account-rescue.md"),
+    readSkillFile("references", "authentication.md"),
+  ]);
+  assert.match(skill, /Do not choose offline mode while browser availability is unknown/);
+  assert.match(skill, /A missing selected AuthProvider is not a reason to downgrade/);
+  assert.match(rescue, /Do not select offline while the answer is unknown/);
+  assert.match(rescue, /--acknowledge-incomplete-offline/);
+  assert.match(authentication, /Do not choose offline merely because no Provider has been selected yet/);
+});
+
+test("Skill documents ZIP evidence, shared-path provenance, and no reconstruction command", async () => {
+  const [rescue, inspection, output] = await Promise.all([
+    readSkillFile("references", "account-rescue.md"),
+    readSkillFile("references", "package-inspection.md"),
+    readSkillFile("references", "output-recovery.md"),
+  ]);
+  assert.match(rescue, /--export-zip \/absolute\/data-organization-export\.zip/);
+  assert.match(rescue, /`identity-ambiguous`/);
+  assert.match(inspection, /`sharedPathGroups`/);
+  assert.match(output, /no supported automatic reconstruction\s+command/);
+  assert.match(output, /nonexistent UUID-based download endpoint/);
 });
 
 test("authentication reference requires consent, explicit selection, and provider continuity", async () => {

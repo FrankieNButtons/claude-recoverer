@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,6 +25,22 @@ test("offline prepare needs no AuthProvider and produces a valid incomplete pack
       exportDir,
       { recursive: true },
     );
+    const conversationsPath = join(exportDir, "conversations.json");
+    const conversations = JSON.parse(await readFile(conversationsPath, "utf8"));
+    const resources = conversations[0].chat_messages[1].content[0].content;
+    resources.push(
+      {
+        type: "local_resource",
+        uuid: "44444444-4444-4444-8444-444444444445",
+        file_path: "/mnt/user-data/outputs/synthetic-report.docx",
+      },
+      {
+        type: "local_resource",
+        uuid: "44444444-4444-4444-8444-444444444446",
+        file_path: "/mnt/user-data/outputs/synthetic-report.docx",
+      },
+    );
+    await writeFile(conversationsPath, `${JSON.stringify(conversations, null, 2)}\n`);
     const prepared = run([
       "account",
       "prepare",
@@ -34,6 +50,7 @@ test("offline prepare needs no AuthProvider and produces a valid incomplete pack
       bundleDir,
       "--membership-policy",
       "offline",
+      "--acknowledge-incomplete-offline",
       "--projects",
       "all",
       "--conversations",
@@ -57,6 +74,35 @@ test("offline prepare needs no AuthProvider and produces a valid incomplete pack
       manifest.unclassifiedConversations[0].bundlePath,
       /^unclassified\//,
     );
+    assert.deepEqual(manifest.outputs, {
+      total: 3,
+      downloaded: 0,
+      reconstructed: 0,
+      blocked: 3,
+      missing: 0,
+      failed: 0,
+      unavailable: 3,
+    });
+    assert.deepEqual(manifest.outputTasks, {
+      resourceReferences: 3,
+      downloadTasks: 0,
+      downloadedTasks: 0,
+      sharedPathGroups: 1,
+      ambiguousResourceReferences: 3,
+      legacyResourceReferences: 0,
+    });
+    const progressLines = prepared.stdout
+      .split("\n")
+      .filter((line) => line.includes('"phase":"prepare"'));
+    assert.equal(progressLines.length, 1);
+    assert.match(progressLines[0], /"mode":"offline"/);
+    assert.doesNotMatch(prepared.stdout, /"phase":"download"/);
+    const downloads = JSON.parse(
+      await readFile(join(bundleDir, "reports", "downloads.json"), "utf8"),
+    );
+    assert.equal(downloads.total, 0);
+    assert.equal(downloads.downloaded, 0);
+    assert.deepEqual(downloads.failed, []);
 
     const validated = run([
       "account",
@@ -94,6 +140,7 @@ test("projects none stores zero Project membership scope and no Project bundle",
       bundleDir,
       "--membership-policy",
       "offline",
+      "--acknowledge-incomplete-offline",
       "--projects",
       "none",
       "--conversations",
@@ -109,6 +156,81 @@ test("projects none stores zero Project membership scope and no Project bundle",
     assert.deepEqual(manifest.projects, []);
     assert.equal(manifest.standalone.length, 0);
     assert.equal(manifest.unclassifiedConversations.length, 1);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("offline account workflows require explicit incomplete-data acknowledgement", () => {
+  const exportDir = join(
+    process.cwd(),
+    "testdata",
+    "sanitized",
+    "account-export",
+  );
+  for (const command of ["inventory", "prepare"]) {
+    const args = [
+      "account",
+      command,
+      "--organization-id",
+      organizationId,
+      "--export-dir",
+      exportDir,
+      "--membership-policy",
+      "offline",
+    ];
+    if (command === "prepare") {
+      args.push("--bundle-dir", "/synthetic/not-created");
+    }
+    args.push("--json");
+    const result = run(args);
+    assert.equal(result.status, 3, result.stderr || result.stdout);
+    const report = JSON.parse(result.stderr);
+    assert.equal(report.code, "OFFLINE_INCOMPLETE_ACKNOWLEDGEMENT_REQUIRED");
+  }
+});
+
+test("renamed extraction retains the original ZIP name as Organization evidence", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-recoverer-zip-evidence-"));
+  const exportDir = join(temporary, "ordinary-extracted-name");
+  const exportZip = join(temporary, `data-${organizationId}-synthetic.zip`);
+  const bundleDir = join(temporary, "package");
+  try {
+    await cp(
+      join(process.cwd(), "testdata", "sanitized", "account-export"),
+      exportDir,
+      { recursive: true },
+    );
+    await writeFile(exportZip, "synthetic ZIP-name evidence only\n");
+    const prepared = run([
+      "account",
+      "prepare",
+      "--export-dir",
+      exportDir,
+      "--export-zip",
+      exportZip,
+      "--bundle-dir",
+      bundleDir,
+      "--membership-policy",
+      "offline",
+      "--acknowledge-incomplete-offline",
+      "--projects",
+      "all",
+      "--conversations",
+      "all",
+      "--json",
+    ]);
+    assert.equal(prepared.status, 0, prepared.stderr || prepared.stdout);
+    const manifest = JSON.parse(
+      await readFile(join(bundleDir, "manifest.json"), "utf8"),
+    );
+    assert.equal(manifest.organizationId, organizationId);
+    assert.equal(manifest.organizationSource, "export-directory");
+    assert.equal(manifest.sourceExportDirectoryName, "ordinary-extracted-name");
+    assert.equal(
+      manifest.sourceExportArchiveName,
+      `data-${organizationId}-synthetic.zip`,
+    );
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

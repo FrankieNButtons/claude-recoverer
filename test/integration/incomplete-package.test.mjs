@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   access,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { outputFetchKey } from "../../src/packages/output-validation.mjs";
 
 const organizationId = "11111111-1111-4111-8111-111111111111";
 const projectId = "22222222-2222-4222-8222-222222222222";
@@ -31,6 +33,29 @@ async function writeJson(path, value) {
 }
 
 function missingConversation(id, title, options = {}) {
+  const outputUuid = `${id}-output`;
+  const remotePath = `/mnt/user-data/outputs/${id}.txt`;
+  const asset = options.offline
+    ? {
+        status: "blocked",
+        relativePath: null,
+        errorCode: "OFFLINE_RECOVERY_NOT_ATTEMPTED",
+        provenance: {
+          schemaVersion: 1,
+          fetchKey: outputFetchKey(id, remotePath),
+          remotePath,
+          resourceUuids: [outputUuid],
+          pathSharing: "single-resource",
+          identity: "identity-exact",
+          fetchAttempted: false,
+        },
+      }
+    : {
+        status: "failed",
+        relativePath: null,
+        httpStatus: 404,
+        error: "Synthetic HTTP 404",
+      };
   return {
     schemaVersion: 1,
     sourceConversationUuid: id,
@@ -45,14 +70,10 @@ function missingConversation(id, title, options = {}) {
     },
     messages: options.messages ?? [],
     outputs: [{
-      uuid: `${id}-output`,
+      uuid: outputUuid,
+      remotePath,
       fileName: "missing.txt",
-      asset: {
-        status: "failed",
-        relativePath: null,
-        httpStatus: 404,
-        error: "Synthetic HTTP 404",
-      },
+      asset,
     }],
   };
 }
@@ -64,7 +85,7 @@ async function createIncompletePackage(root, options = {}) {
   const projectConversation = missingConversation(
     projectConversationId,
     "Synthetic Project conversation",
-    { projectId },
+    { projectId, offline: options.offline },
   );
   const standaloneConversation = missingConversation(
     standaloneId,
@@ -72,12 +93,13 @@ async function createIncompletePackage(root, options = {}) {
     {
       classification: "confirmed-standalone",
       messages: options.standaloneMessages ?? [],
+      offline: options.offline,
     },
   );
   const unclassifiedConversation = missingConversation(
     unclassifiedId,
     "Synthetic unclassified",
-    { classification: "unclassified" },
+    { classification: "unclassified", offline: options.offline },
   );
   await writeJson(join(projectRoot, "manifest.json"), {
     schemaVersion: 1,
@@ -204,6 +226,151 @@ test("incomplete Project, standalone, unclassified, and context remain valid and
       assert.equal(strict.status, 6, strict.stdout || strict.stderr);
       assert.equal(JSON.parse(strict.stderr).code, code);
     }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("offline blocked outputs use one rule for Project, standalone, and unclassified", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-offline-scopes-"));
+  const bundle = join(temporary, "bundle");
+  try {
+    await createIncompletePackage(bundle, { offline: true });
+    const validated = run(["account", "validate", "--package", bundle, "--json"]);
+    assert.equal(validated.status, 0, validated.stderr || validated.stdout);
+    const report = JSON.parse(validated.stdout);
+    assert.equal(report.ok, true);
+    assert.equal(report.complete, false);
+    assert.deepEqual(report.outputs, {
+      total: 3,
+      downloaded: 0,
+      reconstructed: 0,
+      blocked: 3,
+      missing: 0,
+      failed: 0,
+      unavailable: 3,
+    });
+    assert.deepEqual(report.outputTasks, {
+      resourceReferences: 3,
+      downloadTasks: 0,
+      downloadedTasks: 0,
+      sharedPathGroups: 0,
+      ambiguousResourceReferences: 0,
+      legacyResourceReferences: 0,
+    });
+    for (const relativePath of [
+      join("projects", projectId, "conversations", projectConversationId, "conversation.json"),
+      join("standalone", standaloneId, "conversation.json"),
+      join("unclassified", unclassifiedId, "conversation.json"),
+    ]) {
+      const conversation = JSON.parse(
+        await readFile(join(bundle, relativePath), "utf8"),
+      );
+      assert.equal(conversation.outputs[0].asset.status, "blocked");
+      assert.equal(
+        conversation.outputs[0].asset.errorCode,
+        "OFFLINE_RECOVERY_NOT_ATTEMPTED",
+      );
+      assert.equal(conversation.outputs[0].asset.provenance.fetchAttempted, false);
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("shared-path provenance survives account ZIP pack and validate", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-shared-path-zip-"));
+  const bundle = join(temporary, "bundle");
+  const zip = join(temporary, "shared-path.zip");
+  const conversationRoot = join(bundle, "standalone", standaloneId);
+  const assetPath = join(conversationRoot, "assets", "shared.txt");
+  const remotePath = "/mnt/user-data/outputs/shared.txt";
+  const resourceUuids = [
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+  ];
+  try {
+    const bytes = Buffer.from("synthetic shared-path package output\n");
+    await mkdir(dirname(assetPath), { recursive: true });
+    await writeFile(assetPath, bytes);
+    const provenance = {
+      schemaVersion: 1,
+      fetchKey: outputFetchKey(standaloneId, remotePath),
+      remotePath,
+      resourceUuids,
+      pathSharing: "shared-path",
+      identity: "identity-ambiguous",
+      fetchAttempted: true,
+    };
+    await writeJson(join(conversationRoot, "conversation.json"), {
+      schemaVersion: 1,
+      sourceConversationUuid: standaloneId,
+      title: "Synthetic shared path",
+      project: {
+        sourceProjectUuid: null,
+        status: "confirmed-standalone",
+        evidence: "synthetic-fixture",
+      },
+      messages: [],
+      outputs: resourceUuids.map((uuid) => ({
+        uuid,
+        remotePath,
+        fileName: "shared.txt",
+        asset: {
+          status: "downloaded",
+          relativePath: "assets/shared.txt",
+          bytes: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          provenance,
+        },
+      })),
+    });
+    await writeJson(join(bundle, "manifest.json"), {
+      schemaVersion: 1,
+      bundleType: "claude-account-recovery",
+      organizationId,
+      statistics: { conversations: 1, outputs: 3 },
+      membershipStatus: "complete",
+      membershipComplete: true,
+      projects: [],
+      standalone: [{
+        sourceConversationUuid: standaloneId,
+        title: "Synthetic shared path",
+        classification: "confirmed-standalone",
+        bundlePath: `standalone/${standaloneId}`,
+      }],
+      unclassifiedConversations: [],
+    });
+    const validated = run(["account", "validate", "--package", bundle, "--json"]);
+    assert.equal(validated.status, 0, validated.stderr || validated.stdout);
+    const report = JSON.parse(validated.stdout);
+    assert.equal(report.ok, true);
+    assert.equal(report.complete, true);
+    assert.equal(report.originalOutputsComplete, false);
+    assert.equal(report.recoveryOutputsComplete, true);
+    assert.equal(report.outputTasks.resourceReferences, 3);
+    assert.equal(report.outputTasks.downloadTasks, 1);
+    assert.equal(report.outputTasks.downloadedTasks, 1);
+    assert.equal(report.outputTasks.sharedPathGroups, 1);
+    assert.equal(report.outputTasks.ambiguousResourceReferences, 3);
+
+    const packed = run([
+      "account",
+      "pack",
+      "--bundle-dir",
+      bundle,
+      "--zip-out",
+      zip,
+      "--json",
+    ]);
+    assert.equal(packed.status, 0, packed.stderr || packed.stdout);
+    const zipValidated = run(["account", "validate", "--package", zip, "--json"]);
+    assert.equal(zipValidated.status, 0, zipValidated.stderr || zipValidated.stdout);
+    assert.deepEqual(
+      JSON.parse(zipValidated.stdout).outputTasks,
+      report.outputTasks,
+    );
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

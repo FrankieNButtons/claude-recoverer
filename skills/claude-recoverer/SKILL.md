@@ -18,17 +18,19 @@ node "$CLI" --help
 
 Set `CLI` this way before using commands in the references. Use absolute paths for packages, exports, Cowork roots, Project roots, and destinations.
 
+Wait patiently for long-running commands. If the execution tool returns a live session ID without an exit code, keep polling that same session until it returns an exit code, a final structured result, or an explicit error. Do not rerun the command or report failure merely because progress output pauses.
+
 Do not read the large implementation files during a normal recovery. Run the launcher, its `--help`, `doctor`, `inventory`, `list`, and `validate` commands. Read implementation source only when the user asks to change the CLI or an error remains unexplained after following [troubleshooting.md](references/troubleshooting.md).
 
 ## Initial account-rescue workflow
 
 For account rescue, ask in this fixed order:
 
-1. Establish whether an official full-account export directory or ZIP is available and obtain its local path.
-2. Establish whether a signed-in browser can still view Claude conversations or Projects and download files.
+1. Establish whether an official full-account export directory or ZIP is available and obtain its local path. Preserve the original ZIP when supplied.
+2. Establish whether a signed-in browser can still view Claude conversations or Projects and download files. Do not choose offline mode while browser availability is unknown.
 3. When online enrichment is needed, request permission to discover local AuthProviders, then require the user to select one.
 4. If automatic browser access is unavailable, accept only an absolute path to a user-created Cookie jar or restricted Cookie JSON file.
-5. Confirm the package destination and recovery scope, then obtain separate authorization for package construction and any Cowork import.
+5. Confirm the package destination and recovery scope, then obtain separate authorization for package construction and any Cowork import. Offline account recovery additionally requires explicit acceptance of its incomplete result.
 
 Read [account-rescue.md](references/account-rescue.md) for the exact questions and recovery-condition classification. Read [authentication.md](references/authentication.md) before any online action.
 
@@ -54,7 +56,7 @@ Do not claim cross-software import support. The current release targets Claude a
 2. Identify the exact source, destination, selections, and expected package kind.
 3. Validate source data before packaging or importing.
 4. Resolve `--projects` before online membership. Keep `--concurrency` for downloads and use `--membership-concurrency` only for membership.
-5. Default account rescue to `--membership-policy strict`. Use `best-effort` or `offline` only when the user accepts an incomplete package; never classify unknown membership as standalone.
+5. Default account rescue to `--membership-policy strict`. A missing selected AuthProvider is not a reason to downgrade. Use `best-effort` only with accepted partial online evidence. Use `offline --acknowledge-incomplete-offline` only after the user says no usable login exists, refuses Provider discovery, or explicitly accepts an incomplete offline package; never classify unknown membership as standalone.
 6. Build and validate a recovery package before changing Cowork. Treat `ok` as structural validity and `complete` as data completeness. Allow a structurally valid incomplete account package to be archived by default; use the explicit strict flags in [package-inspection.md](references/package-inspection.md) only when the user requires them.
 7. Treat package construction and Cowork import as separate authorizations. Do not import merely because the user asked to build a package.
 8. Before import, require Claude Desktop to be quit and preserve a recoverable backup of existing Cowork state.
@@ -80,8 +82,9 @@ Resolve the Organization automatically before asking the user. Apply this order:
 Local Cowork backup and import do not require an account, cloud sync, organization ID, browser access, or Cookies.
 
 `account inventory` and `account prepare` require an explicitly selected Provider
-for `strict` and `best-effort`. `offline` must not create a Provider or access the
-network; it preserves official-export evidence with `complete: false`. A login
+for `strict` and `best-effort`. `offline` requires
+`--acknowledge-incomplete-offline`, must not create a Provider or access the
+network, and preserves official-export evidence with `complete: false`. A login
 without an export supports only known-resource recovery, such as a single output
 with sufficient metadata.
 
@@ -92,9 +95,11 @@ Report:
 - command phase and whether it succeeded;
 - package path and SHA-256 when produced;
 - Project, conversation, transcript, upload, output, Project-file, Project-document, and Project-knowledge-file counts when available;
+- for account packages, separate Project-conversation, confirmed-standalone, export-only, and unclassified counts; never describe aggregate `standaloneConversationCount` as confirmed standalone;
 - Project context status for description, instructions, memory, and knowledge files;
 - `complete` and `activeComplete` separately for account packages;
 - `originalOutputsComplete`, `recoveryOutputsComplete`, and mutually exclusive output terminal counts;
+- resource-reference, download-task, downloaded-task, failed-task, shared-path-group, and ambiguous-resource-reference counts; never describe unavailable resource references as failed HTTP requests or failed download tasks;
 - `projectContextsComplete` and Project context terminal counts;
 - all unavailable or reconstructed outputs without presenting them as original binaries;
 - imported versus already-existing sessions;

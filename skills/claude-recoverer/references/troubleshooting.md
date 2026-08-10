@@ -32,7 +32,17 @@ Use read-only checks before opening implementation source.
   remain ambiguous, select an Organization explicitly; do not widen Project scope.
 - `best-effort` or `offline`: expect `ok: true` with `complete: false`. Unknown
   conversations belong in `unclassifiedConversations`, not `standalone`.
-- Missing outputs: distinguish unavailable original binaries from reconstructed files. Use `--allow-missing-outputs` only with explicit acceptance.
+- `OFFLINE_INCOMPLETE_ACKNOWLEDGEMENT_REQUIRED`: browser availability or the
+  user's acceptance has not authorized degraded offline recovery. Ask the fixed
+  browser/discovery questions; use `--acknowledge-incomplete-offline` only after
+  explicit acceptance.
+- Offline output totals: `resourceReferences` may be nonzero while
+  `downloadTasks` remains zero. The references must be `blocked`, not synthetic
+  HTTP or transport failures.
+- Shared-path outputs: one fetch key can list several resource UUIDs. Preserve
+  `identity-ambiguous` provenance and do not reinterpret one binary as several
+  independently verified historical versions.
+- Missing outputs: distinguish unavailable original binaries from reconstructed files. The current CLI does not automatically reconstruct them. Use `--allow-missing-outputs` only with explicit acceptance.
 - Incomplete Project context: inspect `contextCaptureError`, unresolved knowledge files, and `projectContextsComplete`. Rebuild while authenticated when possible; use `--allow-incomplete-project-context` only with explicit acceptance.
 - `PACKAGE_INCOMPLETE`: structural validation passed, but the selected recovery scope is incomplete. Archive without the strict flag or obtain the missing data.
 - `ORIGINAL_OUTPUTS_INCOMPLETE`: one or more original binaries are missing or represented only by reconstructed assets.

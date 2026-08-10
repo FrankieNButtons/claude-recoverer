@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "name": "claude-recoverer-skill-runtime",
-  "version": "0.2.1-beta.1",
-  "cliVersion": "0.2.1-beta.1",
+  "version": "0.2.1",
+  "cliVersion": "0.2.1",
   "packageFormats": [
     "claude-account-recovery-v1",
     "claude-cowork-portable-v1",
@@ -17,8 +17,8 @@
     },
     {
       "path": "libexec/account-recovery-v1.mjs",
-      "bytes": 83996,
-      "sha256": "6c9091ac010b1f298c9182605cfa60729296842b5f446ebd2f4af05047d4ef75"
+      "bytes": 87189,
+      "sha256": "2fc0312fa51f98995a74cdfaccc3004179b481e09c4461e633a85d78e55b5b6e"
     },
     {
       "path": "libexec/claude-recovery.mjs",
@@ -72,13 +72,13 @@
     },
     {
       "path": "libexec/project-recovery-v2.mjs",
-      "bytes": 48597,
-      "sha256": "2b456b7bbdcbe55be4ed6bee0647129f017f3f74a1642d9b6fe8bc5811c2b98b"
+      "bytes": 48760,
+      "sha256": "7c425aa5593ea0c0189bd638b372a53a0c1ab29da41b79bb55a3fcba68626251"
     },
     {
       "path": "package.json",
-      "bytes": 154,
-      "sha256": "6bcc450096823c9e18e16c55bd459a3b8f5b78a2612db1242d86df9a2983f994"
+      "bytes": 147,
+      "sha256": "8ae5ea04915ef7ac2f2a55d52360fae1536763c8d4f5097c8945cfaf3cd5b1bd"
     },
     {
       "path": "src/assets/recovery.mjs",
@@ -212,13 +212,13 @@
     },
     {
       "path": "src/packages/completeness.mjs",
-      "bytes": 1680,
-      "sha256": "a823a02a5a11e670005ec0ac0ddfd7c68f2ec69d2c8e85a72ef0c63536113b7c"
+      "bytes": 1952,
+      "sha256": "50aa6aad148654a1260b3c6ea152c256ed0996143d66b71fdc054a336dd02801"
     },
     {
       "path": "src/packages/output-validation.mjs",
-      "bytes": 6474,
-      "sha256": "6a51cb948320e3c22e8ce4de3f6865af817f550765a9142058adfd9d46207838"
+      "bytes": 12801,
+      "sha256": "d4d859168cd68926610b83721e316f663a311d06c6369555642a88acad8676bf"
     },
     {
       "path": "src/packages/staging-transaction.mjs",

@@ -1,6 +1,6 @@
 {
   "name": "claude-recoverer",
-  "version": "0.2.1-beta.1",
+  "version": "0.2.1",
   "private": true,
   "description": "Recover Claude account data, build portable recovery packages, and migrate Claude Desktop Cowork Projects and conversations.",
   "license": "MIT",
