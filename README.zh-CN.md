@@ -5,231 +5,201 @@
 </p>
 
 <p align="center">
-  <strong>救援 Claude 账号数据，构建可迁移恢复包，备份并迁移 Claude Desktop Cowork 项目与会话。</strong>
+  <strong>救援 Claude 账号导出，备份和迁移 Claude Desktop Cowork Projects 与会话。</strong>
 </p>
 
 <p align="center">
-  <img alt="版本 0.2.1" src="https://img.shields.io/badge/version-0.2.1-6366f1">
+  <img alt="版本 0.2.2" src="https://img.shields.io/badge/version-0.2.2-6366f1">
   <img alt="Node.js 20 或更高版本" src="https://img.shields.io/badge/Node.js-%E2%89%A520-22c55e">
   <img alt="CLI 与 Agent Skill" src="https://img.shields.io/badge/interface-CLI%20%2B%20Agent%20Skill-06b6d4">
   <img alt="实验阶段" src="https://img.shields.io/badge/status-experimental-f59e0b">
-  <img alt="已在 macOS 测试" src="https://img.shields.io/badge/tested-macOS-64748b">
 </p>
 
-ClaudeRecoverer 是一套跨平台 Node.js CLI 和自包含 Agent Skill。它能够从 Claude 官方账号导出数据构建恢复包，使用用户明确授权的本地登录态补全仍可访问的 Project 关系和原始输出文件，并将纯数据恢复包导入 Claude Desktop Cowork。
-
-项目同时提供独立的 Cowork 可迁移备份流程，无需 Claude 账号或云同步，即可备份和迁移本地 Projects 及独立会话。
-
-当前公开分发目标是自包含 Agent Skill。CLI 仍是面向高级用户和 Agent 的源码入口，暂不发布到 npm。
+ClaudeRecoverer 是一套实验性的非官方 Node.js CLI 和自包含 Agent Skill。它可以将 Claude 官方账号导出与用户授权会话中仍可访问的文件、Project 元数据合并，验证后生成可迁移的恢复 ZIP。另一套独立流程可以备份和导入本地 Claude Desktop Cowork 数据，不依赖账号绑定或云同步。
 
 > [!IMPORTANT]
-> ClaudeRecoverer 目前仍处于实验阶段，是与 Anthropic 无关的非官方项目。仅可用于你本人拥有或已获授权的账号、导出数据、浏览器会话和 Cowork 数据。导入前必须验证恢复包并备份目标数据。
+> ClaudeRecoverer 与 Anthropic 无关，也不是认证绕过工具。仅可用于你本人拥有或已获授权的账号、导出、浏览器会话和本地数据。恢复包中包含私人会话和文件，请妥善保管。
 
-## 为什么需要 ClaudeRecoverer
+## 推荐使用方式
 
-Claude Organization 被禁用后，账号可能无法创建或继续对话，但部分账户数据仍然可读。官方导出保存了大部分会话结构；已有登录态的浏览器则可能继续提供 Project 从属关系或原始生成文件。ClaudeRecoverer 将这些来源整理成经过验证、可选择导入、可跨设备迁移的恢复包，而不是依赖一组不可复用的临时脚本。
+推荐使用 **Codex** 加载项目内置的 `claude-recoverer` Skill。Skill 遵循 OpenAI Skill 格式，引导 Agent 完成来源检查、本地凭据输入、恢复包构建、验证以及可选的 Cowork 导入。无需使用很强的模型：确定性工作主要由 CLI 完成，Agent 只负责选择并按顺序调用受支持的命令。
 
-目前已知最有利的恢复条件是：
+- 推荐：Codex + `claude-recoverer` Skill。
+- 高级用户：在源码目录直接运行 CLI。
+- 需要 Node.js 20 或更高版本。
+- 账号救援需要 Claude 官方全账号导出 ZIP 或解压目录。
+- Cowork 备份/导入需要本地 Claude Desktop Cowork 数据，但不需要 Claude 登录或 Cookie。
 
-1. 用户拥有 Claude 官方全账号导出数据；
-2. 已登录的浏览器仍可打开 Claude 页面、查看会话或 Projects、下载文件，但发起请求时会提示 `Your Organization has been disabled`。
-
-只有官方导出数据时仍应优先保存并检查原始数据。版本 0.2.1 只有在用户明确接受
-Project 归属和在线文件不完整后才允许离线归档。其他账号救援流程会先确认浏览器可用性、
-Provider 发现授权和明确选择，再决定是否离线。只有登录态而没有导出时，目前仅支持具备
-充分 ID 和路径信息的已知资源恢复。
+当前公开分发目标是自包含 Skill；CLI 暂未发布到 npm。
 
 ## 可以恢复什么
 
-| 工作流 | 数据来源 | 结果 |
+| 工作流 | 输入 | 输出 |
 | --- | --- | --- |
-| 账号救援 | Claude 官方导出数据及可选的授权登录态 | 可迁移账号恢复包 |
-| 完整 Project 恢复 | Project 元数据、会话、文档及仍可访问的知识文件 | 包含 Description、Instructions、Memory、文件和关联会话的 Cowork Project |
-| 输出文件恢复 | 会话 ID 与输出路径、文件名或导出的文件 UUID | Claude 接口仍可访问时下载原始二进制文件 |
-| Cowork 备份 | 本地 Claude Desktop Cowork 数据及关联 Project 目录 | 可选择内容的 Cowork 迁移包 |
-| Cowork 导入 | 账号恢复包或 Cowork 迁移包 | 恢复本地 Projects 和独立会话 |
+| 账号救援 | 官方导出，可选用授权登录态在线补全 | 经过验证的账号恢复包 |
+| 完整 Project 恢复 | Project 元数据、会话、文档和仍可访问的知识文件 | 包含 Description、Instructions、Memory、文件及关联会话的 Project |
+| 输出文件恢复 | 会话 ID 与路径/文件名，或导出的文件 UUID | Claude 仍提供时下载原始二进制文件 |
+| Cowork 备份 | 本地 Cowork 数据及选定的关联 Project 文件 | 可迁移 Cowork 备份 |
+| Cowork 导入 | 账号恢复包或 Cowork 备份 | 本地 Cowork Projects 与选定的独立会话 |
 
-恢复包可以包含：
+恢复包可以包含 Prompt、回复、导出的 Thinking/Tool 事件、Uploads、Outputs、Project 从属关系与 Context、哈希、完整性报告和导入来源信息。恢复包绝不包含 Cookie 明文、浏览器数据库、OAuth 状态或可执行恢复代码。
 
-- Project 与会话的从属关系；
-- Prompt、回复、导出的执行记录、Upload 和 Output；
-- Project Description、Instructions、Memory、文档及知识文件；
-- Cowork Transcript、原生 Space 元数据及选定的 Project 工作文件；
-- 哈希、完整性状态、幂等信息及回滚数据。
+## 认证方式与平台支持
 
-如果原始输出文件已过期并返回 `404`，恢复包会将其记录为不可用。Schema 和验证器可以
-表示由外部流程生成并带有明确 Provenance 的 `reconstructed` 文件，但本版本没有受支持的
-自动重建命令，也不会执行导出的 JS、Python 或 Shell 生成记录。重建结果绝不会标记为原始二进制文件。
+在线补全目前有两种实用方式：
 
-## 恢复模型
-
-```mermaid
-flowchart LR
-    A["Claude 官方导出"] --> C["账号恢复包"]
-    B["用户明确选择的 AuthProvider"] -. "可选在线补全" .-> C
-    D["本地 Cowork 数据"] --> E["Cowork 迁移包"]
-    C --> V["验证与检查"]
-    E --> V
-    V --> I["选择性导入 Cowork"]
-    I --> Q["验证结果与幂等性"]
-```
-
-恢复包构建和 Cowork 导入是两次相互独立的操作与授权。ZIP 是纯数据包，不包含 Cookie、浏览器数据库、OAuth 状态、账号配置或恢复程序。
-
-## 已知限制
-
-- Claude 已删除的历史输出可能返回 HTTP `404`。恢复包仍可保持结构有效但数据不完整，
-  且一个失败的下载任务可能对应多个缺失资源引用。
-- Shared-path 引用不能全部证明为彼此独立的历史二进制版本。
-- 本版本没有受支持的自动 reconstruction 命令。
-- Cowork Transcript 采用线性恢复，不保证原始会话分支拓扑。
-- `ok: true` 表示结构有效，不等于 `complete: true`。
-
-## 运行要求
-
-- Node.js 20 或更高版本；
-- 进行账号救援时需要 Claude 官方账号导出数据；
-- 进行本地备份或导入时需要 Claude Desktop Cowork；
-- 在线补全时可选使用已授权浏览器/Profile、本地 CDP 或用户自行创建的 Cookie 文件。
-
-需要操作浏览器或桌面应用时，Agent 引导式恢复流程会明显受益于 Computer Use 能力；确定性的 CLI 仍可直接在终端中运行。
-
-## 快速开始
-
-在源码目录中执行：
+1. **Cookie Input——推荐、全平台通用。** CLI 会打开一个仅绑定 `127.0.0.1` 的本地页面。用户粘贴 Cookie 数据，并可选择自动检测到的 User-Agent。内容只存在于本地进程中；Agent 不读取，恢复包也不保存。
+2. **自动浏览器 Profile——目前仅兼容 macOS。** macOS 上可以发现并验证 Chrome、Edge、Brave 和 Chromium Profile。Windows 与 Linux 目前请使用 Cookie Input。
 
 ```bash
-npm link
-claude-recoverer --help
-claude-recoverer doctor --workflow all
-claude-recoverer self-test --mode sandbox --json
-```
-
-发现并验证认证 Provider，过程中不会暴露 Cookie 值：
-
-```bash
+claude-recoverer auth cookie-input --json
 claude-recoverer auth discover --json
-claude-recoverer auth verify --provider <provider-id> --json
+claude-recoverer auth user-agent discover --json
 ```
 
-必须由用户明确选择一个 Provider。如果无法自动使用浏览器，可以向 `cookie-file` Provider 传入用户自行创建的 Cookie jar 或受限 Cookie JSON 文件的绝对路径。不要将 Cookie 值粘贴进对话、命令参数、环境变量、报告或恢复包 Manifest。
+浏览器发现只列出能力。用户必须明确选择一个 Provider，ClaudeRecoverer 才能访问账号。
 
-### 构建账号恢复包
+## 安全获取 Cookie 数据
 
-先进行只读检查，再构建并验证恢复包：
+### 方式 A：Cookie-Editor
+
+![cookie_editor](docs/assets/cookie_editor.png)
+
+推荐使用 [Cookie-Editor](https://cookie-editor.com/) 导出多种格式。官方下载入口：
+
+- [Chrome / Chromium 浏览器](https://chrome.google.com/webstore/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm)
+- [Firefox](https://addons.mozilla.org/addon/cookie-editor)
+- [Microsoft Edge](https://microsoftedge.microsoft.com/addons/detail/cookieeditor/neaplmfkghagebokkhpjpoebhdledlfi)
+- [Opera](https://addons.opera.com/en/extensions/details/cookie-editor-2/)
+- [Safari](https://apps.apple.com/app/apple-store/id6446215341)
+- [GitHub 源码与 Releases](https://github.com/Moustachauve/cookie-editor)
+
+1. 在浏览器中登录 `https://claude.ai/`。
+2. 在 Claude 标签页打开 Cookie-Editor。
+3. 导出 Header String、JSON 或 Netscape 格式。
+4. 只把结果粘贴到 ClaudeRecoverer 的本地 Cookie Input 页面。
+5. 验证后关闭页面。救援结束后，如需使会话失效，可以退出 Claude 登录。
+
+ClaudeRecoverer 会自动识别受支持的 Header String、Cookies Editor、Netscape 和限定域名 JSON 格式。
+
+
+
+### 方式 B：浏览器开发者工具
+
+1. 打开 `https://claude.ai/` 和浏览器开发者工具。
+2. 进入 **Network（网络）**，刷新页面，选择 `new` 或 `/api/...` 等同源请求。
+3. 在 **Request Headers（请求标头）** 中，只复制 `Cookie` Header 的值。
+4. 将它粘贴到 ClaudeRecoverer 的本地 Cookie Input 页面。不要粘贴到聊天、命令参数、环境变量、Issue 或截图中。
+
+如需记录操作过程，分享截图前必须裁剪或遮盖所有 Cookie 值、会话标识、签名 URL、邮箱地址和 Organization ID。
+
+![在浏览器开发者工具中查找 Cookie 请求 Header](docs/assets/dev_cookie.png)
+
+## 使用 Skill 救援账号
+
+正常的 Agent 引导流程只需少量决策：
+
+1. 将 Claude 官方账号导出 ZIP 交给 Agent。
+2. 预检通过后，选择 Cookie Input 或一个检测到的 macOS 浏览器 Profile。
+3. 只有多个 Organization 确实无法自动判断时，才选择匹配项。
+4. 等待 Agent 构建、验证、打包，并对 ZIP 进行独立验证。
+
+示例请求：
+
+```text
+请使用这个 Claude 官方导出构建完整账号恢复包，保存到当前目录。
+报告所有不可用文件，暂时不要导入 Cowork。
+```
+
+CLI 流程示意：
 
 ```bash
 claude-recoverer doctor \
   --workflow account \
-  --export-dir /absolute/path/to/claude-export
+  --export-zip /绝对路径/官方导出.zip \
+  --json
 
 claude-recoverer account prepare \
-  --auth-provider <provider-id> \
-  --organization-id <organization-uuid> \
-  --export-dir /absolute/path/to/claude-export \
-  --bundle-dir /absolute/path/to/recovery-package
+  --auth-provider cookie-file \
+  --cookie-file /Cookie-Input-返回的绝对路径.json \
+  --export-zip /绝对路径/官方导出.zip \
+  --destination-parent /已存在的目标父目录 \
+  --projects all \
+  --conversations all \
+  --membership-policy strict
 
-claude-recoverer account validate \
-  --package /absolute/path/to/recovery-package
-
+claude-recoverer account validate --package /绝对路径/恢复包目录
 claude-recoverer account pack \
-  --bundle-dir /absolute/path/to/recovery-package \
-  --zip-out /absolute/path/to/claude-recovery.zip
+  --bundle-dir /绝对路径/恢复包目录 \
+  --zip-out /绝对路径/恢复包.zip
+claude-recoverer account validate --package /绝对路径/恢复包.zip
 ```
 
-使用 `claude-recoverer account --help` 查看 Project/会话选择、缺失输出策略、并发数量和 Provider 选项。
+选择范围和高级参数请查看 `claude-recoverer account --help`。不要提前创建或删除最终恢复包目录；请使用新目标或 `--destination-parent`。
 
-### 备份本地 Cowork
+## Cowork 备份与导入
 
-该流程不需要 Claude 账号、浏览器、Organization ID 或 Cookie：
+本地 Cowork 备份不需要 Claude 账号、Organization ID、浏览器或 Cookie：
 
 ```bash
 claude-recoverer cowork inventory
-
 claude-recoverer cowork export \
-  --zip-out /absolute/path/to/cowork-backup.zip \
+  --zip-out /绝对路径/cowork-backup.zip \
   --projects all \
   --conversations all \
   --project-files safe
-
-claude-recoverer cowork validate \
-  --package /absolute/path/to/cowork-backup.zip
+claude-recoverer cowork validate --package /绝对路径/cowork-backup.zip
 ```
 
-`--project-files safe` 会排除常见依赖目录、版本控制内部文件、环境文件、疑似凭据文件、私钥、符号链接和超过 50 MiB 的文件。
+`--project-files safe` 会排除常见依赖目录、版本控制内部文件、环境文件、疑似凭据、私钥、符号链接及超大文件。
 
-### 导入 Cowork
-
-首先退出 Claude Desktop，保存可恢复备份并验证恢复包。导入必须获得单独授权：
+导入必须单独授权。请先彻底退出 Claude Desktop，并为当前 Cowork 数据保留备份：
 
 ```bash
 claude-recoverer account import \
-  --package /absolute/path/to/claude-recovery.zip \
+  --package /绝对路径/account-recovery.zip \
   --projects all \
   --conversations confirmed-standalone \
-  --project-root /absolute/path/to/project-folders
+  --project-root /绝对路径/Project文件夹
 ```
 
-导入器可以推断现有原生 Cowork Spaces 最常使用的关联目录父路径；也可以通过 `--project-root` 指定其他位置。导入流程会保留冲突备份，并支持重复导入幂等性检查。
+默认不要将 `export-only` 或 `unclassified` 会话作为独立会话导入。重复导入后应验证幂等性。
 
-## Agent Skill
+## 如何理解结果
 
-自包含 Skill 位于 [`skills/claude-recoverer/`](skills/claude-recoverer/)。`SKILL.md` 使用固定顺序完成首次问询，将任务路由到单一工作流，并使用带哈希校验的内置 Runtime，不会暗中依赖仓库或全局 CLI。
+- `ok: true`：恢复包结构和所引用文件的哈希验证通过。
+- `complete: true`：所选恢复范围内的全部项目均可用。
+- `activeComplete`：当前确认属于 Project 或独立会话的内容是否完整。
+- `originalOutputsComplete`：每个历史输出是否都能独立证明为原始二进制文件。
+- `recoveryOutputsComplete`：每个输出是否有可用的下载文件或明确标注的重建文件。
+- `projectContextsComplete`：所选 Project 的 Description、Instructions、Memory、文档和知识文件是否完整。
 
-构建并验证可分发 Skill：
+这些字段的统计边界不同。恢复包可能很有价值、结构完全有效，但仍显示 `ok: true`、`complete: false`。
 
-```bash
-npm run build:skill
-npm run verify:skill
-npm run release:skill
-```
+## 当前限制
 
-`release:skill` 会生成 `dist/claude-recoverer-skill-v0.2.1.zip` 和对应的
-`.sha256` 文件。该命令会重新构建并校验 Runtime、拒绝本机元数据，将完成的
-ZIP 解压到隔离临时目录，并在成功报告前运行 Skill 自测。
-
-账号救援首次问询依次确认：
-
-1. Claude 官方全账号导出数据的本地路径；
-2. 已登录浏览器能否继续查看账号数据或下载文件；
-3. 是否允许发现本地认证 Provider，并要求用户明确选择；
-4. 如果浏览器自动访问不可用，只接收用户创建的 Cookie 文件路径，不接收 Cookie 明文；
-5. 恢复包保存位置和恢复范围，并为后续 Cowork 导入单独申请授权。
+- Claude 可能删除历史输出、使其过期，或以同路径的新版本替换旧版本。这些资源通常返回 HTTP `404`，本工具无法下载。
+- 多个导出 UUID 可能指向同一会话和路径。ClaudeRecoverer 只保存一份物理文件，并标记 `shared-path` / `identity-ambiguous`，不会声称它们是相互独立的历史版本。
+- 暂无从导出的 Python、JavaScript、Shell 或 Tool 执行记录自动重建过期文件的受支持流程；ClaudeRecoverer 绝不会自动执行这些记录。
+- Cowork Transcript 目前按线性顺序编译，不保证还原原始会话分支拓扑。
+- 为限制流量并减少对 Claude 的不必要重复访问，每次输出文件下载尝试目前最多使用 10 秒。若大文件在当前网络下无法在该窗口内完成，可能被记录为临时失败。请更换稳定网络后重试，并比较经过独立验证的恢复包。
+- `complete` 因此不是衡量救援质量的万能指标。历史 404、Shared Path 和尚未支持的重建流程都可能使其为 `false`。更实用的完成信号是：多次构建得到稳定一致的成功任务数、相同哈希及相同的明确 404 集合。
+- 实测表明，在低带宽网络下仅提高总请求预算并不能稳定改善全包成功率，因此目前仍保留保守限制。
+- 自动浏览器 Profile 认证目前只兼容 macOS；Cookie Input 是全平台推荐方式。
+- 导入目前只支持 Claude Desktop Cowork，不支持其他 Cowork 实现。
 
 ## 隐私与安全
 
-- 认证仅面向 `claude.ai`，并通过用户明确选择的 `AuthProvider` 完成。
-- Cookie 明文只存在于认证层内部，不进入对话、CLI 参数、环境变量、工作流计划、日志、报告或恢复包。
-- 诊断信息会脱敏签名 URL 和认证 Header。
-- 真实导出数据、恢复包、Cowork 数据和用户文档不得作为测试数据提交。
-- 只有 `testdata/sanitized/` 下的合成数据适合进入源码仓库。
-- 本地 Cowork 备份和导入不需要账号绑定或云同步。
-- 导入前必须验证并备份目标数据；只有用户明确批准准确目标后才能使用 `--force`。
+- 导出、恢复包、Cowork 数据和 Cookie 材料都属于隐私数据。
+- 不得将真实数据提交为 Fixture，也不得附到公开 Issue。
+- Cookie 明文只能进入本地认证页面或用户控制的受限文件。
+- 报告会去除签名 URL 和认证 Header。
+- 导入前必须验证恢复包；修改 Cowork 前应退出 Claude Desktop 并备份。
+- 只有用户明确批准替换准确目标时才使用 `--force`。
 
-## 平台与集成状态
+## Skill 与 CLI 维护
 
-| 范围 | 状态 |
-| --- | --- |
-| macOS 发现与 Cowork 工作流 | 已实现并完成测试 |
-| Windows 适配器 | 已实现，等待真实设备完整验证 |
-| Linux 适配器 | 已实现，等待真实设备完整验证 |
-| Claude 官方导出转恢复包 | 已实现 |
-| Claude Desktop Cowork 备份与导入 | 已实现 |
-| 网关版 Claude Cowork | 可作为目标数据格式，不建议作为执行救援的 Agent |
-| OpenWork 等其他 Cowork 平台 | 尚未实现 |
-| 跨软件结构化导入 | 尚未实现 |
-
-## TODO — Help Wanted（欢迎协作）
-
-- [ ] **测试完全无法进入管理界面的账号。** 开发时使用的救援账号仍可进入 Claude 会话管理界面，只是在新建或继续对话时返回 `Your Organization has been disabled`。尚未测试只能看到账号被托管提示、无法进入管理界面的账号。需要社区验证这种状态下是否仍能使用授权登录态和已知文件 URL 下载输出文件。
-- [ ] **完成 Windows 与 Linux 端到端验证。** 跨平台适配器已经存在，但当前完整流程只在 macOS 上测试过。下一步将进行 Windows 测试，Linux 及更多文件系统、浏览器组合仍需验证。
-- [ ] **支持其他 Cowork 实现。** 当前备份和导入只面向 Claude Desktop Cowork，尚不支持 OpenWork 等其他 Cowork 平台。
-- [ ] **开发跨软件导入适配器。** 欢迎将恢复包中的 Projects、会话、Uploads、Outputs 和执行记录映射到其他 Cowork 平台。
-- [ ] **降低对 Computer Use 的依赖。** 当前浏览器和桌面编排明显依赖 Computer Use。除非额外配置了第三方 Computer Use MCP，否则不要使用网关版 Claude Cowork 自身作为救援 Agent；其原生环境不提供该能力。
-
-贡献平台适配器时必须保持恢复 ZIP 为纯数据格式，保留原始文件与重建文件的来源区别，不得将凭据写入恢复包或日志。
-
-## 开发与验证
+Skill 位于 [`skills/claude-recoverer/`](skills/claude-recoverer/)，并包含经过验证的自有 Runtime。
 
 ```bash
 npm run check
@@ -237,31 +207,9 @@ npm test
 npm run build:skill
 npm run verify:skill
 npm run release:skill
-npm pack --dry-run
 ```
 
-离线测试覆盖认证边界、签名 URL 脱敏、纯 Node ZIP、跨平台路径候选、隔离 Skill 可达性、输出文件恢复、Cowork 往返迁移、完整 Project Context 捕获与应用、重复导入幂等性、冲突回滚、痕迹清理及公开源码隐私检查。
-
-仓库结构：
-
-```text
-bin/                         独立 CLI 入口
-src/                         可复用模块化核心
-libexec/                     恢复与迁移工作流
-scripts/                     构建、校验与发布工具
-skills/claude-recoverer/     自包含 Agent Skill 与 Runtime
-test/                        单元测试与集成测试
-testdata/sanitized/          可提交的合成测试数据
-```
-
-## 参与贡献
-
-欢迎提交 Issue、可复现测试报告、脱敏 Fixture、平台验证结果和导入适配器。请勿向公开 Issue 上传真实账号导出、Cookie、恢复包、Cowork 数据库、私人文档或未脱敏的签名 URL。
-
-问题报告请提供操作系统、Node.js 版本、工作流名称、脱敏后的命令结构、恢复包 Schema/版本和准确错误代码，并明确区分原始下载文件与重建文件。
-
-贡献要求参见 [CONTRIBUTING.md](CONTRIBUTING.md)，私密漏洞报告方式参见
-[SECURITY.md](SECURITY.md)，版本历史参见 [CHANGELOG.md](CHANGELOG.md)。
+欢迎提交脱敏且可复现的问题报告、平台验证和导入适配器。请提供操作系统、Node.js 版本、工作流、脱敏后的命令结构、恢复包版本和准确的安全错误码。详见 [CONTRIBUTING.md](CONTRIBUTING.md)、[SECURITY.md](SECURITY.md) 和 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可证
 
@@ -269,4 +217,4 @@ ClaudeRecoverer 使用 [MIT License](LICENSE) 发布。
 
 ---
 
-ClaudeRecoverer 是数据恢复与迁移工具，不是认证绕过工具。它只能保存和迁移官方导出、本地 Cowork 数据或用户授权会话仍可访问的数据。
+ClaudeRecoverer 只能保存官方导出、本地 Cowork 数据，以及用户授权会话仍可访问的资源。

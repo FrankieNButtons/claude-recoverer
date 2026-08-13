@@ -7,6 +7,26 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-08-13
+
+### Added
+
+- Direct, safely bounded official-export ZIP input for doctor and account
+  inventory/prepare, with private temporary extraction and unique-root checks.
+- Local loopback Cookie input with short-lived credential files and verified
+  User-Agent selection.
+- Cross-platform Chromium-family User-Agent discovery without reading profiles.
+- Unique `--destination-parent` package allocation and stable Cowork diagnostics.
+
+### Security
+
+- Unified bounded Cookie parsing rejects unrelated domains, duplicate identities,
+  control characters, Set-Cookie, and complete HTTP requests.
+- ZIP extraction rejects traversal, absolute paths, links, encryption, duplicates,
+  header mismatches, truncation, and configured entry/size/ratio limits while
+  enforcing output limits during streaming decompression.
+- Existing package and Skill ZIP destinations are not overwritten by default.
+
 ## [0.2.1] - 2026-08-10
 
 ### Added
@@ -115,6 +135,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   implemented despite their documented recovery classifications.
 - Other Cowork platforms, including OpenWork, are not supported.
 
-[Unreleased]: https://github.com/FrankieNButtons/claude-recoverer/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/FrankieNButtons/claude-recoverer/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/FrankieNButtons/claude-recoverer/releases/tag/v0.2.2
 [0.2.1]: https://github.com/FrankieNButtons/claude-recoverer/releases/tag/v0.2.1
 [0.2.0]: https://github.com/FrankieNButtons/claude-recoverer/releases/tag/v0.2.0

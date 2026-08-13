@@ -21,116 +21,14 @@ import {
   findExecutable,
   isExecutable,
 } from "../../core/platform.mjs";
+import { chromiumBrowserCatalog } from "../browser-catalog.mjs";
 
 function delay(milliseconds) {
   return new Promise((accept) => setTimeout(accept, milliseconds));
 }
 
 function browserDefinitions(platform = currentPlatform()) {
-  const { home, localAppData, programFiles, programFilesX86 } = platform;
-  if (platform.platform === "darwin") {
-    return [
-      {
-        id: "chrome",
-        name: "Google Chrome",
-        userDataDir: join(home, "Library/Application Support/Google/Chrome"),
-        binaries: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"],
-        commands: [],
-      },
-      {
-        id: "edge",
-        name: "Microsoft Edge",
-        userDataDir: join(home, "Library/Application Support/Microsoft Edge"),
-        binaries: ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"],
-        commands: [],
-      },
-      {
-        id: "brave",
-        name: "Brave",
-        userDataDir: join(home, "Library/Application Support/BraveSoftware/Brave-Browser"),
-        binaries: ["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"],
-        commands: [],
-      },
-      {
-        id: "chromium",
-        name: "Chromium",
-        userDataDir: join(home, "Library/Application Support/Chromium"),
-        binaries: ["/Applications/Chromium.app/Contents/MacOS/Chromium"],
-        commands: [],
-      },
-    ];
-  }
-  if (platform.platform === "linux") {
-    return [
-      {
-        id: "chrome",
-        name: "Google Chrome",
-        userDataDir: join(home, ".config/google-chrome"),
-        binaries: [],
-        commands: ["google-chrome", "google-chrome-stable"],
-      },
-      {
-        id: "edge",
-        name: "Microsoft Edge",
-        userDataDir: join(home, ".config/microsoft-edge"),
-        binaries: [],
-        commands: ["microsoft-edge", "microsoft-edge-stable"],
-      },
-      {
-        id: "brave",
-        name: "Brave",
-        userDataDir: join(home, ".config/BraveSoftware/Brave-Browser"),
-        binaries: [],
-        commands: ["brave-browser", "brave"],
-      },
-      {
-        id: "chromium",
-        name: "Chromium",
-        userDataDir: join(home, ".config/chromium"),
-        binaries: [],
-        commands: ["chromium", "chromium-browser"],
-      },
-    ];
-  }
-  if (platform.platform === "win32") {
-    return [
-      {
-        id: "chrome",
-        name: "Google Chrome",
-        userDataDir: join(localAppData, "Google/Chrome/User Data"),
-        binaries: [
-          join(programFiles, "Google/Chrome/Application/chrome.exe"),
-          join(programFilesX86, "Google/Chrome/Application/chrome.exe"),
-        ],
-        commands: ["chrome"],
-      },
-      {
-        id: "edge",
-        name: "Microsoft Edge",
-        userDataDir: join(localAppData, "Microsoft/Edge/User Data"),
-        binaries: [
-          join(programFiles, "Microsoft/Edge/Application/msedge.exe"),
-          join(programFilesX86, "Microsoft/Edge/Application/msedge.exe"),
-        ],
-        commands: ["msedge"],
-      },
-      {
-        id: "brave",
-        name: "Brave",
-        userDataDir: join(localAppData, "BraveSoftware/Brave-Browser/User Data"),
-        binaries: [join(programFiles, "BraveSoftware/Brave-Browser/Application/brave.exe")],
-        commands: ["brave"],
-      },
-      {
-        id: "chromium",
-        name: "Chromium",
-        userDataDir: join(localAppData, "Chromium/User Data"),
-        binaries: [],
-        commands: ["chromium"],
-      },
-    ];
-  }
-  return [];
+  return chromiumBrowserCatalog(platform);
 }
 
 async function exists(path) {

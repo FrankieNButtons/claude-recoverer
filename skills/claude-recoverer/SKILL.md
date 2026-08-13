@@ -20,17 +20,25 @@ Set `CLI` this way before using commands in the references. Use absolute paths f
 
 Wait patiently for long-running commands. If the execution tool returns a live session ID without an exit code, keep polling that same session until it returns an exit code, a final structured result, or an explicit error. Do not rerun the command or report failure merely because progress output pauses.
 
+Treat `auth cookie-input` as an interactive blocking step. Start it in a
+long-lived execution session, keep the current Agent turn active, tell the user
+in commentary that the local page is waiting, and poll the same session at least
+once every 30 seconds. Do not end the turn with “tell me when submitted.” When
+the command returns its credential-file JSON, continue directly to account
+inventory and preparation. If the execution environment cannot preserve a live
+session, stop before asking the user to enter credentials and report that
+limitation; never claim a static page means the service is still running.
+
 Do not read the large implementation files during a normal recovery. Run the launcher, its `--help`, `doctor`, `inventory`, `list`, and `validate` commands. Read implementation source only when the user asks to change the CLI or an error remains unexplained after following [troubleshooting.md](references/troubleshooting.md).
 
 ## Initial account-rescue workflow
 
-For account rescue, ask in this fixed order:
+Keep a complete account rescue to at most four user decisions before preparation:
 
-1. Establish whether an official full-account export directory or ZIP is available and obtain its local path. Preserve the original ZIP when supplied.
-2. Establish whether a signed-in browser can still view Claude conversations or Projects and download files. Do not choose offline mode while browser availability is unknown.
-3. When online enrichment is needed, request permission to discover local AuthProviders, then require the user to select one.
-4. If automatic browser access is unavailable, accept only an absolute path to a user-created Cookie jar or restricted Cookie JSON file.
-5. Confirm the package destination and recovery scope, then obtain separate authorization for package construction and any Cowork import. Offline account recovery additionally requires explicit acceptance of its incomplete result.
+1. If no source was supplied, request the official full-account export directory or ZIP. Once supplied, run the read-only account preflight immediately. Stop and request a different export only when the CLI rejects its content or safety structure; do not propose an ad-hoc ZIP repair.
+2. After a valid preflight, run read-only AuthProvider and User-Agent discovery automatically. Present every available authentication choice together: discovered browser Profiles and local Cookie input. Recommend `cookie-input`; label Browser Profile authentication as currently verified on macOS only. Require the user to select one exact method before accessing credentials or the account.
+3. Verify the selected method. Reuse an Organization UUID inferred from the export filename when authenticated evidence agrees. Otherwise let the resolver match exported Project UUIDs across available Organizations and ask once only if it returns `ORGANIZATION_SELECTION_REQUIRED`. Never silently keep an Organization whose Project probes all mismatch when another Organization is a proven match.
+4. Build all Projects and conversations into a uniquely named package under the current directory unless the user supplied a destination or scope. An explicit request to build or rescue authorizes package construction; do not ask again. Cowork import remains a separate authorization after packaging. Offline recovery still requires explicit acceptance of an incomplete result.
 
 Read [account-rescue.md](references/account-rescue.md) for the exact questions and recovery-condition classification. Read [authentication.md](references/authentication.md) before any online action.
 
@@ -56,14 +64,23 @@ Do not claim cross-software import support. The current release targets Claude a
 2. Identify the exact source, destination, selections, and expected package kind.
 3. Validate source data before packaging or importing.
 4. Resolve `--projects` before online membership. Keep `--concurrency` for downloads and use `--membership-concurrency` only for membership.
-5. Default account rescue to `--membership-policy strict`. A missing selected AuthProvider is not a reason to downgrade. Use `best-effort` only with accepted partial online evidence. Use `offline --acknowledge-incomplete-offline` only after the user says no usable login exists, refuses Provider discovery, or explicitly accepts an incomplete offline package; never classify unknown membership as standalone.
+5. Default account rescue to `--membership-policy strict`. A missing selected AuthProvider is not a reason to downgrade. Use `best-effort` only with accepted partial online evidence. Use `offline --acknowledge-incomplete-offline` only after available authentication choices fail or the user explicitly accepts an incomplete offline package; never classify unknown membership as standalone.
 6. Build and validate a recovery package before changing Cowork. Treat `ok` as structural validity and `complete` as data completeness. Allow a structurally valid incomplete account package to be archived by default; use the explicit strict flags in [package-inspection.md](references/package-inspection.md) only when the user requires them.
 7. Treat package construction and Cowork import as separate authorizations. Do not import merely because the user asked to build a package.
 8. Before import, require Claude Desktop to be quit and preserve a recoverable backup of existing Cowork state.
 9. Avoid `--force` unless the user selected the exact replaceable destination.
+   Do not pre-create the final package directory or run `rm`. Prefer
+   `--destination-parent` or a new `--bundle-dir`. A preserved failed staging
+   directory is not the formal package.
 10. Verify the result with inventory, validation, hashes, and an idempotence check appropriate to the workflow.
 
 Never hand-edit Cowork JSONL or `spaces.json` when a supported CLI workflow can perform the operation.
+
+Official export ZIPs are accepted directly by `doctor --export-zip` and by
+`account inventory/prepare --export-zip`; do not write an ad-hoc extraction
+script. Preserve the ZIP unchanged. When both `--export-dir` and `--export-zip`
+are present, the directory supplies data and the original ZIP supplies trusted
+filename evidence.
 
 ## Handle online authentication
 
@@ -73,7 +90,7 @@ Resolve the Organization automatically before asking the user. Apply this order:
 
 ## Request only necessary inputs
 
-- Account rescue: official export directory, package destination, selection, and browser availability. Request an Organization only after automatic resolution returns `ORGANIZATION_ID_REQUIRED` or `ORGANIZATION_SELECTION_REQUIRED`.
+- Account rescue: require only the official export source. Default the destination to a unique package under the current directory and the selection to all content. Request an Organization only after automatic resolution returns `ORGANIZATION_ID_REQUIRED` or `ORGANIZATION_SELECTION_REQUIRED`.
 - Complete Project restoration: official export directory, exact Project names/UUIDs, one account-package destination, Cowork target paths, and browser availability when binary Project knowledge files must be recovered. Project context is embedded in the account package; do not create an unrelated second package unless performing a repair.
 - Cowork backup: selection, package destination, and Project-file policy. Default to `safe`.
 - Cowork import: package path, selection, target Project root, and permission to modify the exact Cowork installation.

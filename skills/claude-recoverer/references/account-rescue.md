@@ -14,13 +14,14 @@ Use this workflow to construct a portable recovery package from an official Clau
 
 ## Initial interview
 
-Ask these questions in order. Do not start provider discovery, online requests, package writes, or Cowork changes while earlier inputs remain unresolved.
+Use a compact four-decision flow. Do not repeat a question already answered by the request or supplied artifact.
 
-1. Ask: "Do you have an official Claude full-account export directory or ZIP? It is the core data source for building a complete recovery package. Please provide its local path or attach the file."
-2. Ask: "Is there a signed-in browser that can still open claude.ai, view conversations or Projects, or download files, even if it can no longer create or continue conversations?" If yes, identify this as the best recovery condition: the official export supplies the main dataset, while the remaining login can supplement Project membership and online files. Do not select offline while the answer is unknown.
-3. If online enrichment is needed, ask: "May the recovery tool discover compatible local browser Profiles? Discovery will show only the Provider name, Profile name, and availability state. Nothing will be accessed until you explicitly select one." Follow [authentication.md](authentication.md) after consent.
-4. If automatic browser access is unavailable, say: "You may provide the absolute path to a user-created Netscape Cookie jar or restricted Cookie JSON file. Do not paste Cookie values. I will pass only the path to the AuthProvider/CLI and will not open, print, or summarize the file." The authentication module may read the file internally; the Agent must not access its plaintext values.
-5. Ask for the recovery-package output path and whether the scope is all content or named Project/conversation selections. Obtain one explicit authorization to construct the package. Treat any later Cowork import as a second, independent authorization.
+1. If the user asks for account rescue without a source, ask only for the official Claude full-account export directory or ZIP. If it is already supplied, immediately run the read-only account preflight. A valid source advances automatically; an invalid or unsafe source stops with the CLI error and a request for another export. Do not normalize, repair, or manually extract a rejected ZIP.
+2. After preflight succeeds, run read-only AuthProvider and User-Agent discovery without a separate permission question. The explicit request to build a complete rescue package authorizes this local capability listing, but not access to any Profile. Present one combined choice containing every discovered browser Profile plus `cookie-input`. Recommend local Cookie input, and state that Browser Profile authentication is currently verified on macOS only. On Windows, present Cookie input first and do not recommend Profile access.
+3. Require one exact authentication selection, then verify it. Local Cookie input keeps plaintext out of chat and returns a short-lived credential path. Profile selection authorizes access only to that exact Profile. Authentication returns safe Organization identities for automatic resolution.
+4. Unless the user specifies otherwise, use all Projects and conversations and create a unique destination under the current directory. The request to build or rescue is already authorization to write and validate that package; do not ask separately for destination, scope, or package construction. Stop after packaging. Cowork import remains a second, independent authorization.
+
+This flow normally needs only: source request when absent, authentication-method selection, Organization selection only when genuinely ambiguous, and an optional later Cowork-import decision.
 
 ## Recovery condition classification
 
@@ -30,12 +31,25 @@ Classify the available inputs before choosing commands:
 | --- | --- | --- |
 | Official export plus a login that can view or download | Best complete rescue | Use the export as the main dataset and the selected AuthProvider to supplement Project membership and original online files. |
 | Official export only | Offline recovery | Only after the user confirms there is no usable login, refuses discovery, or explicitly accepts incompleteness, use `--membership-policy offline --acknowledge-incomplete-offline`. The package is structurally valid but `complete: false`; do not invent Project membership or original binaries. |
-| View/download-capable login only | Partial online rescue | Recover only known resources for which sufficient identifiers and paths are available. Version 0.2.1 does not perform bulk account rescue without an export. |
+| View/download-capable login only | Partial online rescue | Recover only known resources for which sufficient identifiers and paths are available. Version 0.2.2 does not perform bulk account rescue without an export. |
 | Neither source | Missing recovery data source | Stop and request an official export or an accessible authenticated source. |
+
+The official ZIP can be used directly; do not manually extract it:
+
+```bash
+node "$CLI" doctor --workflow account --export-zip /absolute/official-export.zip --json
+node "$CLI" account inventory --export-zip /absolute/official-export.zip ...
+node "$CLI" account prepare --export-zip /absolute/official-export.zip \
+  --destination-parent /absolute/existing-parent ...
+```
+
+The CLI uses private temporary extraction, requires one recognizable export
+root, and cleans temporary data on success and failure. It never modifies the
+source ZIP. Do not pre-create the final directory under the destination parent.
 
 ## Required inputs
 
-- Official export directory containing `conversations.json` and any `projects/*.json` files, or its ZIP before controlled unpacking.
+- Official export directory containing `conversations.json` and any `projects/*.json` files, or the original ZIP for controlled CLI extraction.
 - Destination directory for the unpacked package or final ZIP.
 - Selection: all Projects and conversations, or exact names/UUIDs.
 - An explicitly selected AuthProvider that can still reach `claude.ai`, when authenticated enrichment and output downloads are required.
@@ -43,18 +57,19 @@ Classify the available inputs before choosing commands:
 
 Do not request a password, API key, Cookie value, or copied request header.
 
-If the source is a ZIP, preserve the original and extract it into a private,
-user-approved directory before running CLI commands. Verify that the selected
-root contains `conversations.json`; do not pass the ZIP itself to `--export-dir`.
-Pass the preserved original path through `--export-zip` so its strict official
-filename remains available as Organization evidence even if the extracted root
+If the source is a ZIP, preserve the original and pass it directly through
+`--export-zip`. The CLI performs bounded private extraction and verifies that
+one selected root contains `conversations.json`. If a pre-existing extracted
+directory is also supplied, pass it with `--export-dir` and preserve the ZIP as
+Organization evidence even if the extracted root
 has an ordinary name.
 
 `account inventory` and `account prepare` require an explicitly selected
-authenticated Provider for `strict` and `best-effort`. With an export but no
-Provider, do not infer that offline is desired. First ask about browser state,
-request discovery permission, and let the user select a Provider. Use offline
-only after explicit acceptance and pass `--acknowledge-incomplete-offline`.
+authenticated Provider for `strict` and `best-effort`. With a valid export but
+no Provider, run the read-only capability listing and let the user select from
+all discovered Profiles and Cookie input. Do not infer that offline is desired.
+Use offline only after available methods fail or explicit acceptance, and pass
+`--acknowledge-incomplete-offline`.
 With a Provider but no export, route only known output metadata to
 [output-recovery.md](output-recovery.md).
 
@@ -67,7 +82,7 @@ Do not expect the Organization UUID to appear in `conversations.json` or `projec
 3. use the same selected AuthProvider to query `/api/organizations`; select one Organization automatically, or match multiple Organizations against exported Project UUIDs;
 4. inspect only explicitly supplied trusted recovery Manifests, supported local metadata, or `https://claude.ai/api/organizations/<uuid>/...` URLs.
 
-A path that does not match the official naming pattern only makes directory inference unavailable. Do not claim the directory was renamed, scan arbitrary path text, or ask the user immediately. Continue with the authenticated API and trusted metadata. Ask only when the resolver returns `ORGANIZATION_ID_REQUIRED` or `ORGANIZATION_SELECTION_REQUIRED`.
+A path that does not match the official naming pattern only makes directory inference unavailable. Do not claim the directory was renamed, scan arbitrary path text, or ask the user immediately. Continue with the authenticated API and trusted metadata. When several Organizations are returned, use exported Project UUID probes to identify a unique match. A candidate for which every exported Project probe is a definite mismatch must not be retained when another candidate is a proven match. Ask only when the resolver returns `ORGANIZATION_ID_REQUIRED` or `ORGANIZATION_SELECTION_REQUIRED`; do not make the user select when one candidate is uniquely proven.
 
 Keep an explicit UUID when lower-priority evidence conflicts and report the non-secret `ORGANIZATION_EVIDENCE_CONFLICT` warning. Never silently switch Organizations.
 
@@ -75,13 +90,13 @@ Keep an explicit UUID when lower-priority evidence conflicts and report the non-
 
 Set `CLI` to the absolute bundled launcher path.
 
-1. Run the read-only preflight:
+1. Run the read-only preflight immediately after receiving the source:
 
    ```bash
    node "$CLI" doctor --workflow account --export-dir /absolute/export
    ```
 
-2. If authenticated access is needed, follow [authentication.md](authentication.md), discover providers, and obtain authorization for one exact provider.
+2. Follow [authentication.md](authentication.md), run the read-only Provider and User-Agent discovery commands, present all available methods together, and obtain one exact selection. Recommend `cookie-input`. Do not separately ask whether a browser exists or whether discovery may run.
 
 3. Inventory the account export and authenticated Project membership:
 
@@ -142,6 +157,11 @@ Set `CLI` to the absolute bundled launcher path.
 
 Stop after packaging unless the user also asks to import it into Cowork.
 
+When destination and scope are omitted, select all content and use
+`--destination-parent` with the current directory so the CLI creates a unique
+package path. Do not ask the user to restate these defaults and do not pre-create
+the final directory.
+
 Every authenticated command must repeat the exact `--auth-provider PROVIDER-ID` selected by the user. For `cookie-file`, also pass `--cookie-file /absolute/path`; for `remote-cdp`, also pass the explicitly selected local `--cdp-endpoint`. Do not rediscover or substitute a provider mid-workflow without new user selection.
 
 Use `--membership-policy best-effort` only when the user wants successful
@@ -194,7 +214,7 @@ Therefore ambiguous references can satisfy `recoveryOutputsComplete` but not
 remain readable under their original completeness semantics.
 
 The schema and validator can represent a separately produced `reconstructed`
-asset, but version 0.2.1 has no supported automatic reconstruction command and does not
+asset, but version 0.2.2 has no supported automatic reconstruction command and does not
 execute exported JS, Python, or shell generation traces.
 
 An account package may be useful and fully restorable for active data when `activeComplete` is true even if inaccessible export-only outputs make `complete` false. Report both values.

@@ -15,6 +15,21 @@ function timestampSlug(now) {
   return new Date(now()).toISOString().replace(/[-:]/g, "").replace(/\..+/, "Z");
 }
 
+function destinationDiagnostics(destination) {
+  return {
+    destination,
+    suggestedDestination: join(
+      dirname(destination),
+      `${basename(destination)}-${timestampSlug(Date.now)}`,
+    ),
+    nextActions: [
+      "Choose a new --bundle-dir path",
+      "Use --destination-parent to allocate a unique package directory",
+    ],
+    safeToDelete: false,
+  };
+}
+
 async function preserveFailedStage(stageDir, destination, error, now) {
   const entries = await readdir(stageDir).catch(() => []);
   if (entries.length === 0) {
@@ -48,7 +63,7 @@ export async function stageDirectoryTransaction(options) {
       throw new RecoveryError("Destination directory is not empty", {
         status: "needsInput",
         code: "PACKAGE_DESTINATION_NOT_EMPTY",
-        diagnostics: { destination },
+        diagnostics: destinationDiagnostics(destination),
       });
     }
   }
@@ -79,7 +94,7 @@ export async function stageDirectoryTransaction(options) {
           throw new RecoveryError("Destination changed during preparation", {
             status: "needsInput",
             code: "PACKAGE_DESTINATION_CHANGED",
-            diagnostics: { destination },
+            diagnostics: destinationDiagnostics(destination),
           });
         }
         await rm(destination, { recursive: true, force: true });

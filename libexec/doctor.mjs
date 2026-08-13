@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 
-import { access, stat } from "node:fs/promises";
-import { constants as fsConstants } from "node:fs";
 import { resolve } from "node:path";
 import { discoverAuthProviders } from "../src/auth/registry.mjs";
 import { safeErrorResult } from "../src/core/errors.mjs";
+import { openExportSource } from "../src/packages/export-source.mjs";
 import {
-  discoverCoworkInstallations,
   discoverCoworkRoot,
-  discoverTemplateSessionId,
+  diagnoseCoworkRoot,
 } from "./cowork-paths.mjs";
 
 const defaultCoworkRoot = discoverCoworkRoot();
@@ -24,6 +22,7 @@ Read-only preflight checks:
 Options:
   --workflow account|cowork|all    Default: all
   --export-dir PATH                Optional account-export directory
+  --export-zip PATH                Optional official account-export ZIP
   --cowork-root PATH               Override the local Cowork root
 
 This command discovers provider and Cowork capabilities only. It does not open
@@ -31,10 +30,11 @@ Cookie databases, start a browser, verify claude.ai access, or change Cowork.`;
 }
 
 function parseArgs(argv) {
-  const options = { workflow: "all", coworkRoot: defaultCoworkRoot };
+  const options = { workflow: "all", coworkRoot: defaultCoworkRoot, coworkRootExplicit: false };
   const values = new Map([
     ["--workflow", "workflow"],
     ["--export-dir", "exportDir"],
+    ["--export-zip", "exportArchivePath"],
     ["--cowork-root", "coworkRoot"],
   ]);
   for (let index = 0; index < argv.length; index += 1) {
@@ -47,32 +47,16 @@ function parseArgs(argv) {
       throw new Error(`Missing value for ${argument}`);
     }
     options[property] = value;
+    if (argument === "--cowork-root") options.coworkRootExplicit = true;
     index += 1;
   }
   if (!["account", "cowork", "all"].includes(options.workflow)) {
     throw new Error(`Unknown workflow: ${options.workflow}`);
   }
-  for (const property of ["exportDir", "coworkRoot"]) {
+  for (const property of ["exportDir", "exportArchivePath", "coworkRoot"]) {
     if (options[property]) options[property] = resolve(options[property]);
   }
   return options;
-}
-
-async function canAccess(path, mode = fsConstants.R_OK) {
-  try {
-    await access(path, mode);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function isDirectory(path) {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 export async function runDoctor(options) {
@@ -98,33 +82,36 @@ export async function runDoctor(options) {
 
   if (["account", "all"].includes(options.workflow)) {
     const auth = await discoverAuthProviders();
-    checks.account = {
-      ok: options.exportDir ? await isDirectory(options.exportDir) : true,
-      ...(options.exportDir
-        ? { exportDirectoryReadable: await isDirectory(options.exportDir) }
-        : {}),
-      authentication: {
-        verified: false,
-        providers: auth.providers,
-      },
-    };
+    let source = null;
+    try {
+      if (options.exportDir || options.exportArchivePath) {
+        source = await openExportSource(options);
+      }
+      checks.account = {
+        ok: true,
+        ...(source ? {
+          exportSource: {
+            type: source.type,
+            rootName: source.diagnostics.rootName,
+            archiveProvided: Boolean(source.archivePath),
+            safety: source.diagnostics,
+          },
+        } : {}),
+        authentication: {
+          verified: false,
+          providers: auth.providers,
+        },
+      };
+    } finally {
+      await source?.cleanup();
+    }
   }
 
   if (["cowork", "all"].includes(options.workflow)) {
-    checks.cowork = {
-      rootReadable: await isDirectory(options.coworkRoot),
-      spacesIndexReadable: await canAccess(
-        resolve(options.coworkRoot, "spaces.json"),
-      ),
-      templateSessionPresent: Boolean(
-        discoverTemplateSessionId(options.coworkRoot),
-      ),
-      discoveredInstallations: discoverCoworkInstallations().length,
-    };
-    checks.cowork.ok =
-      checks.cowork.rootReadable &&
-      checks.cowork.spacesIndexReadable &&
-      checks.cowork.templateSessionPresent;
+    checks.cowork = await diagnoseCoworkRoot({
+      root: options.coworkRoot,
+      explicit: options.coworkRootExplicit,
+    });
   }
 
   return {

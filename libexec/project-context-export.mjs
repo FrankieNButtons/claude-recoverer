@@ -92,6 +92,8 @@ function parseArgs(argv) {
     ["--edge-profile", "edgeProfile"],
     ["--edge-binary", "edgeBinary"],
     ["--timeout-ms", "timeoutMs"],
+    ["--user-agent", "userAgent"],
+    ["--user-agent-browser", "userAgentBrowser"],
   ]);
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -120,6 +122,10 @@ function parseArgs(argv) {
     }
     if (argument === "--delete-cookie-file-after-use") {
       options.deleteCookieFileAfterUse = true;
+      continue;
+    }
+    if (argument === "--delete-credential-after-use") {
+      options.deleteCredentialAfterUse = true;
       continue;
     }
     if (argument.startsWith("--edge-")) {

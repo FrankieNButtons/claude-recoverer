@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import {
   mkdtemp,
+  lstat,
   readFile,
   readdir,
   rm,
@@ -97,6 +98,13 @@ async function main() {
   );
   const checksumPath = `${outputPath}.sha256`;
 
+  if (await lstat(outputPath).catch(() => null)) {
+    throw new Error(`Release ZIP already exists: ${outputPath}`);
+  }
+  if (await lstat(checksumPath).catch(() => null)) {
+    throw new Error(`Release checksum already exists: ${checksumPath}`);
+  }
+
   runNode(join(repositoryRoot, "scripts", "build-skill-runtime.mjs"));
   runNode(join(repositoryRoot, "scripts", "verify-skill-runtime.mjs"));
 
@@ -109,8 +117,6 @@ async function main() {
     );
   }
 
-  await rm(outputPath, { force: true });
-  await rm(checksumPath, { force: true });
   const archive = await packDirectory(skillRoot, outputPath);
   const temporary = await mkdtemp(join(tmpdir(), "claude-recoverer-release-"));
   try {

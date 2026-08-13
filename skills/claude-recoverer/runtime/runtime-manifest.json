@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "name": "claude-recoverer-skill-runtime",
-  "version": "0.2.1",
-  "cliVersion": "0.2.1",
+  "version": "0.2.2",
+  "cliVersion": "0.2.2",
   "packageFormats": [
     "claude-account-recovery-v1",
     "claude-cowork-portable-v1",
@@ -17,8 +17,8 @@
     },
     {
       "path": "libexec/account-recovery-v1.mjs",
-      "bytes": 87189,
-      "sha256": "2fc0312fa51f98995a74cdfaccc3004179b481e09c4461e633a85d78e55b5b6e"
+      "bytes": 88854,
+      "sha256": "4c3a0471a220c22c5d07b804fd6ddc63b0577075af674519ba4f720b015d1e09"
     },
     {
       "path": "libexec/claude-recovery.mjs",
@@ -37,13 +37,13 @@
     },
     {
       "path": "libexec/doctor.mjs",
-      "bytes": 4569,
-      "sha256": "dd5c1c271f36e3ba3d6b2a0a0e0489dd515deaa7ba94d58ce04697281ceef318"
+      "bytes": 4380,
+      "sha256": "4da5080c44635138c0c0ae8486276efebb9cc6fcca6a9fb2fa490ce3a8414b38"
     },
     {
       "path": "libexec/download-output.mjs",
-      "bytes": 12763,
-      "sha256": "0b4301578b2092ed124dc7c9d389e8216f5c37f3efaabf335d1ad832883e734a"
+      "bytes": 12973,
+      "sha256": "9b9dee475f542ee5ad250e4c614e072323f8b6aa66fac66603d82d9b6c32fb79"
     },
     {
       "path": "libexec/project-complete.mjs",
@@ -52,8 +52,8 @@
     },
     {
       "path": "libexec/project-context-export.mjs",
-      "bytes": 18424,
-      "sha256": "5dbe02d38f2b4bad905e24b31efd64fb0151a1802d131d811f0fbf2de0432a95"
+      "bytes": 18634,
+      "sha256": "f05ce9b7729543c5abf7d83c732dbbf1d189f74452bfbeb085022015191332f4"
     },
     {
       "path": "libexec/project-context-inject.mjs",
@@ -72,13 +72,13 @@
     },
     {
       "path": "libexec/project-recovery-v2.mjs",
-      "bytes": 48760,
-      "sha256": "7c425aa5593ea0c0189bd638b372a53a0c1ab29da41b79bb55a3fcba68626251"
+      "bytes": 48970,
+      "sha256": "205de6328584982decc3c771006ef4db68a021f7af63db2b8a441edccc9030fe"
     },
     {
       "path": "package.json",
       "bytes": 147,
-      "sha256": "8ae5ea04915ef7ac2f2a55d52360fae1536763c8d4f5097c8945cfaf3cd5b1bd"
+      "sha256": "2210ed92764479a78c371b529685f12a86a47dd014a606f11c86c4176d042149"
     },
     {
       "path": "src/assets/recovery.mjs",
@@ -89,6 +89,11 @@
       "path": "src/assets/signatures.mjs",
       "bytes": 1162,
       "sha256": "9684270ed059a49b060d4f85b2f5cf124dd3944afe479e76bd632420f2c85e32"
+    },
+    {
+      "path": "src/auth/browser-catalog.mjs",
+      "bytes": 2447,
+      "sha256": "c800176ec83631e1ad86cc1a6b6ed86a242ef48158bd9aa5386daaa38b0cd6d8"
     },
     {
       "path": "src/auth/cdp-client.mjs",
@@ -106,19 +111,34 @@
       "sha256": "8cbcc1899ff7b40dc1aee7efb6a48404f934b6359d4020c3e8e2f069c470740f"
     },
     {
+      "path": "src/auth/cookie-input-server.mjs",
+      "bytes": 13554,
+      "sha256": "528f6a729686aad80c578203f1f5b0f7bd86b020bd4357d9dbdc9c2ba336d4a4"
+    },
+    {
+      "path": "src/auth/cookie-parser.mjs",
+      "bytes": 4950,
+      "sha256": "f9003cee45302064c8668ed9874b55a69902bd47b8e09e13759d2845c531c57d"
+    },
+    {
+      "path": "src/auth/credential-bundle.mjs",
+      "bytes": 4520,
+      "sha256": "dd28eaebe0dff3f59ad36f1705baf5fc386c92d36877b1bcc35e5f4b691dc10d"
+    },
+    {
       "path": "src/auth/organization-session.mjs",
       "bytes": 1626,
       "sha256": "1ad65e9604ec85808a29c5fe055fa9926add4342fb9beb9b1a26f1b7e129faa0"
     },
     {
       "path": "src/auth/providers/chromium-profile.mjs",
-      "bytes": 11439,
-      "sha256": "6b33ac3f61e0d5eb201230257351ea46b4e45685548c98b26553a56db5c63f75"
+      "bytes": 8311,
+      "sha256": "e5f15e65f6de5cefc6208fe9889a72c4687529ff387feb3bcf86d6aff9a7e2aa"
     },
     {
       "path": "src/auth/providers/cookie-file.mjs",
-      "bytes": 4551,
-      "sha256": "41feea2acb7415c1e216edfcd16c9af90f419728fbb05f719bbe69ace424b2bd"
+      "bytes": 3291,
+      "sha256": "fa527112d2935028782d0ed6e7a8a66b745f595c9df920e6a72d213b641a8b1d"
     },
     {
       "path": "src/auth/providers/remote-cdp.mjs",
@@ -127,8 +147,13 @@
     },
     {
       "path": "src/auth/registry.mjs",
-      "bytes": 4884,
-      "sha256": "dfd75e087c200c46f014bb6238560529a9e8ae2463f42c096221349e90bdcb94"
+      "bytes": 5144,
+      "sha256": "38cd6cc58e0e4fede88edf03a82a5daf4a07e0b05d7e739c8975632640490e1d"
+    },
+    {
+      "path": "src/auth/user-agent.mjs",
+      "bytes": 5726,
+      "sha256": "58fe69898c8b26a66706219a3aef7d443deb7ff0416cf7ae5d80bec9a7e1c57d"
     },
     {
       "path": "src/auth/websocket.mjs",
@@ -157,8 +182,8 @@
     },
     {
       "path": "src/cli/auth-command.mjs",
-      "bytes": 2308,
-      "sha256": "b5c0d0fbba19ce092025016870599b26e67197afe51fba441fe0db96f9d8b069"
+      "bytes": 5780,
+      "sha256": "2bd81da6e8c538bb357ee307f206f366202e6d492b6fc852d066e624089d4cf6"
     },
     {
       "path": "src/cli/cli.mjs",
@@ -191,6 +216,11 @@
       "sha256": "2d0ac58497cab4dc886c1bb0f630c4787576aad673c6caa1c16c96cc6a7c1785"
     },
     {
+      "path": "src/core/local-browser.mjs",
+      "bytes": 541,
+      "sha256": "fea4ae7c05112e661ae519db869b5822c0a396ee5e857d35ba01b59b0eec51d7"
+    },
+    {
       "path": "src/core/platform.mjs",
       "bytes": 1409,
       "sha256": "913b20b6d1beac18098ae08a52b52c3b8b308cb1eaf0a32304d4ad0021caab42"
@@ -202,18 +232,23 @@
     },
     {
       "path": "src/cowork/discovery.mjs",
-      "bytes": 5528,
-      "sha256": "0a17dd2388e9502329820ffe91223233674ba16299527067f3f580fef13fbf54"
+      "bytes": 7455,
+      "sha256": "534fdc84778338f6e6a89b6881366609490086f78c05672352b668f3e519c8f3"
     },
     {
       "path": "src/packages/archive.mjs",
-      "bytes": 9821,
-      "sha256": "b25b84a908ad672b0f9ab40033989a6bd1b29932dbaed06a46748c59f3de3e0b"
+      "bytes": 19852,
+      "sha256": "50f94e98d6b69184ee9e6393b22a765d2c7f66eb74a98fe2b0da5c50390bfda8"
     },
     {
       "path": "src/packages/completeness.mjs",
       "bytes": 1952,
       "sha256": "50aa6aad148654a1260b3c6ea152c256ed0996143d66b71fdc054a336dd02801"
+    },
+    {
+      "path": "src/packages/export-source.mjs",
+      "bytes": 3686,
+      "sha256": "a7d98b60a2006cd5b7d2b1af7154acd5e17b7e09d6056227f3d1ed2713c67665"
     },
     {
       "path": "src/packages/output-validation.mjs",
@@ -222,8 +257,8 @@
     },
     {
       "path": "src/packages/staging-transaction.mjs",
-      "bytes": 3803,
-      "sha256": "c01e63af829f61508fabd8783d0fefabd877a0215104b6daaf6a6adb1c8a1ec2"
+      "bytes": 4218,
+      "sha256": "b724eb67c0eb0189b3628484ab1c9e581bf80204a2f492af34832543a14c8b7c"
     },
     {
       "path": "src/selftest/cleanup-journal.mjs",

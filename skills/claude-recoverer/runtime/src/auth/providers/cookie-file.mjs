@@ -3,94 +3,13 @@ import { resolve } from "node:path";
 import { AuthProvider } from "../contracts.mjs";
 import { createClaudeSession } from "../claude-session.mjs";
 import { RecoveryError } from "../../core/errors.mjs";
-
-function validClaudeDomain(domain) {
-  const normalized = String(domain ?? "")
-    .replace(/^#HttpOnly_/, "")
-    .replace(/^\./, "")
-    .toLowerCase();
-  return normalized === "claude.ai" || normalized.endsWith(".claude.ai");
-}
-
-function normalizeCookie(cookie) {
-  if (!cookie?.name || typeof cookie.value !== "string") {
-    throw new RecoveryError("Cookie file contains an invalid Cookie record", {
-      status: "unsupported",
-      code: "COOKIE_FILE_FORMAT_INVALID",
-    });
-  }
-  if (!validClaudeDomain(cookie.domain)) {
-    throw new RecoveryError("Cookie file contains a non-claude.ai domain", {
-      status: "unsupported",
-      code: "COOKIE_FILE_DOMAIN_REJECTED",
-    });
-  }
-  return {
-    name: String(cookie.name),
-    value: cookie.value,
-    domain: String(cookie.domain),
-    path: String(cookie.path ?? "/"),
-    secure: Boolean(cookie.secure),
-  };
-}
-
-function parseNetscapeJar(text) {
-  const cookies = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || (line.startsWith("#") && !line.startsWith("#HttpOnly_"))) {
-      continue;
-    }
-    const fields = rawLine.split("\t");
-    if (fields.length < 7) {
-      throw new RecoveryError("Invalid Netscape Cookie jar row", {
-        status: "unsupported",
-        code: "COOKIE_FILE_FORMAT_INVALID",
-      });
-    }
-    cookies.push(
-      normalizeCookie({
-        domain: fields[0],
-        path: fields[2],
-        secure: fields[3]?.toUpperCase() === "TRUE",
-        name: fields[5],
-        value: fields.slice(6).join("\t"),
-      }),
-    );
-  }
-  return cookies;
-}
-
-function parseCookieFile(text) {
-  const trimmed = text.trim();
-  if (!trimmed) {
-    throw new RecoveryError("Cookie file is empty", {
-      status: "unauthenticated",
-      code: "COOKIE_FILE_EMPTY",
-    });
-  }
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    let value;
-    try {
-      value = JSON.parse(trimmed);
-    } catch (error) {
-      throw new RecoveryError("Cookie JSON is invalid", {
-        status: "unsupported",
-        code: "COOKIE_FILE_FORMAT_INVALID",
-        cause: error,
-      });
-    }
-    const rows = Array.isArray(value) ? value : value.cookies;
-    if (!Array.isArray(rows)) {
-      throw new RecoveryError("Cookie JSON must contain a cookies array", {
-        status: "unsupported",
-        code: "COOKIE_FILE_FORMAT_INVALID",
-      });
-    }
-    return rows.map(normalizeCookie);
-  }
-  return parseNetscapeJar(text);
-}
+import { DEFAULT_COOKIE_INPUT_LIMIT, parseCookieText } from "../cookie-parser.mjs";
+import {
+  COOKIE_CREDENTIAL_KIND,
+  deleteCredentialFile,
+  readCredentialFile,
+} from "../credential-bundle.mjs";
+import { resolveUserAgent } from "../user-agent.mjs";
 
 export class CookieFileAuthProvider extends AuthProvider {
   constructor(options = {}) {
@@ -103,6 +22,7 @@ export class CookieFileAuthProvider extends AuthProvider {
     });
     this.path = options.path ? resolve(options.path) : null;
     this.deleteAfterUse = Boolean(options.deleteAfterUse);
+    this.deleteCredentialAfterUse = Boolean(options.deleteCredentialAfterUse);
   }
 
   async authorize(options = {}) {
@@ -120,12 +40,33 @@ export class CookieFileAuthProvider extends AuthProvider {
         code: "COOKIE_FILE_NOT_REGULAR",
       });
     }
+    if (fileStat.size > DEFAULT_COOKIE_INPUT_LIMIT) {
+      throw new RecoveryError("Cookie file exceeds the size limit", {
+        status: "unsupported",
+        code: "COOKIE_INPUT_TOO_LARGE",
+      });
+    }
     const permissionsRestrictive =
       process.platform === "win32" || (fileStat.mode & 0o077) === 0;
-    const cookies = parseCookieFile(await readFile(this.path, "utf8"));
+    const raw = await readFile(this.path, "utf8");
+    let parsedJson = null;
+    try {
+      parsedJson = JSON.parse(raw);
+    } catch {
+      // Non-JSON formats are handled by the unified parser.
+    }
+    const credential = parsedJson?.kind === COOKIE_CREDENTIAL_KIND
+      ? await readCredentialFile(this.path)
+      : null;
+    const cookies = credential?.cookies ?? parseCookieText(raw);
+    const userAgent = await resolveUserAgent({
+      userAgent: options.userAgent,
+      userAgentBrowser: options.userAgentBrowser,
+      credentialUserAgent: credential?.userAgent,
+    });
     return createClaudeSession({
       cookies,
-      userAgent: options.userAgent ?? "ClaudeRecoverer/0.2",
+      userAgent: userAgent.value,
       timeoutMs: options.timeoutMs,
       provider: {
         ...this.describe(),
@@ -133,7 +74,12 @@ export class CookieFileAuthProvider extends AuthProvider {
         permissionsRestrictive,
       },
       cleanup: async ({ successfulUse }) => {
-        if (this.deleteAfterUse && successfulUse) await unlink(this.path);
+        if (!successfulUse) return;
+        if (credential && this.deleteCredentialAfterUse) {
+          await deleteCredentialFile(this.path);
+        } else if (!credential && this.deleteAfterUse) {
+          await unlink(this.path);
+        }
       },
     });
   }

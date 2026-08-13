@@ -1,6 +1,6 @@
 {
   "name": "claude-recoverer",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Recover Claude account data, build portable recovery packages, and migrate Claude Desktop Cowork Projects and conversations.",
   "license": "MIT",
@@ -42,7 +42,7 @@
     "build:skill": "node scripts/build-skill-runtime.mjs",
     "verify:skill": "node scripts/verify-skill-runtime.mjs",
     "release:skill": "node scripts/package-skill.mjs",
-    "check": "node --check bin/claude-recoverer.mjs && node --check src/cli/cli.mjs && node --check src/core/request-retry.mjs && node --check src/core/async-pool.mjs && node --check src/packages/staging-transaction.mjs && node --check src/packages/output-validation.mjs && node --check src/packages/completeness.mjs && node --check src/auth/organization-session.mjs && node --check src/claude/endpoints.mjs && node --check src/claude/organization-resolver.mjs && node --check src/claude/account-membership.mjs && node --check libexec/claude-recovery.mjs && node --check libexec/doctor.mjs && node --check libexec/account-recovery-v1.mjs && node --check libexec/cowork-portable-v1.mjs && node --check libexec/project-complete.mjs && node --check libexec/project-recovery-v2.mjs && node --check libexec/project-context-export.mjs && node --check libexec/project-context-inject.mjs && node --check libexec/project-context-verify.mjs && node --check libexec/project-context-verify-injection.mjs && node --check libexec/download-output.mjs && node --check scripts/package-skill.mjs",
+    "check": "node --check bin/claude-recoverer.mjs && node --check src/cli/cli.mjs && node --check src/cli/auth-command.mjs && node --check src/core/request-retry.mjs && node --check src/core/async-pool.mjs && node --check src/core/local-browser.mjs && node --check src/packages/archive.mjs && node --check src/packages/export-source.mjs && node --check src/packages/staging-transaction.mjs && node --check src/packages/output-validation.mjs && node --check src/packages/completeness.mjs && node --check src/auth/cookie-parser.mjs && node --check src/auth/credential-bundle.mjs && node --check src/auth/browser-catalog.mjs && node --check src/auth/user-agent.mjs && node --check src/auth/cookie-input-server.mjs && node --check src/auth/organization-session.mjs && node --check src/claude/endpoints.mjs && node --check src/claude/organization-resolver.mjs && node --check src/claude/account-membership.mjs && node --check src/cowork/discovery.mjs && node --check libexec/claude-recovery.mjs && node --check libexec/doctor.mjs && node --check libexec/account-recovery-v1.mjs && node --check libexec/cowork-portable-v1.mjs && node --check libexec/project-complete.mjs && node --check libexec/project-recovery-v2.mjs && node --check libexec/project-context-export.mjs && node --check libexec/project-context-inject.mjs && node --check libexec/project-context-verify.mjs && node --check libexec/project-context-verify-injection.mjs && node --check libexec/download-output.mjs && node --check scripts/package-skill.mjs",
     "test": "node --test --test-concurrency=1",
     "prepack": "npm run build:skill && npm run verify:skill"
   },

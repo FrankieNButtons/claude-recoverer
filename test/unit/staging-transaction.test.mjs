@@ -92,3 +92,29 @@ test("a destination created during staging is never removed without force", asyn
     await rm(temporary, { recursive: true, force: true });
   }
 });
+
+test("nonempty destination diagnostics recommend a new safe path without deletion", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "claude-recoverer-stage-diagnostics-"));
+  const destination = join(temporary, "package");
+  try {
+    await mkdir(destination);
+    await writeFile(join(destination, "user.txt"), "preserve\n");
+    await assert.rejects(
+      stageDirectoryTransaction({
+        destination,
+        build: async () => ({}),
+        validate: async () => ({ ok: true }),
+      }),
+      (error) => {
+        assert.equal(error.code, "PACKAGE_DESTINATION_NOT_EMPTY");
+        assert.equal(error.diagnostics.safeToDelete, false);
+        assert.match(error.diagnostics.suggestedDestination, /package-/);
+        assert.equal(error.diagnostics.nextActions.length, 2);
+        return true;
+      },
+    );
+    assert.equal(await readFile(join(destination, "user.txt"), "utf8"), "preserve\n");
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});

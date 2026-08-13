@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   mkdtemp,
@@ -39,7 +40,7 @@ test("Skill release ZIP contains only a self-contained public runtime", async ()
     );
     assert.deepEqual(runtimePackage, {
       name: "claude-recoverer-skill-runtime",
-      version: "0.2.1",
+      version: "0.2.2",
       private: true,
       type: "module",
       engines: { node: ">=20" },
@@ -50,6 +51,18 @@ test("Skill release ZIP contains only a self-contained public runtime", async ()
     assert.match(
       await readFile(`${zipPath}.sha256`, "utf8"),
       new RegExp(`^[0-9a-f]{64}  ${basename(zipPath)}\\n$`),
+    );
+    const before = createHash("sha256").update(await readFile(zipPath)).digest("hex");
+    const repeated = spawnSync(
+      process.execPath,
+      ["scripts/package-skill.mjs", "--out", zipPath],
+      { cwd: process.cwd(), encoding: "utf8" },
+    );
+    assert.notEqual(repeated.status, 0);
+    assert.match(repeated.stderr, /already exists/);
+    assert.equal(
+      createHash("sha256").update(await readFile(zipPath)).digest("hex"),
+      before,
     );
   } finally {
     await rm(temporary, { recursive: true, force: true });

@@ -1,14 +1,21 @@
 import { createHash } from "node:crypto";
 import {
+  createReadStream,
+  createWriteStream,
+} from "node:fs";
+import {
   lstat,
+  link,
   mkdir,
   readFile,
   readdir,
-  rename,
   rm,
   writeFile,
+  stat,
 } from "node:fs/promises";
-import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { deflateRawSync, createInflateRaw } from "node:zlib";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import {
   basename,
   dirname,
@@ -25,6 +32,15 @@ const crcTable = Array.from({ length: 256 }, (_, index) => {
     value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
   }
   return value >>> 0;
+});
+
+export const DEFAULT_ZIP_LIMITS = Object.freeze({
+  maxEntries: 10000,
+  maxEntryBytes: 512 * 1024 * 1024,
+  maxTotalBytes: 2 * 1024 * 1024 * 1024,
+  maxCompressionRatio: 200,
+  maxPathDepth: 32,
+  maxPathLength: 1024,
 });
 
 function crc32(bytes) {
@@ -158,7 +174,8 @@ export async function packDirectory(sourceDirectory, zipPath, options = {}) {
   const temporary = `${resolve(zipPath)}.part-${process.pid}-${Date.now()}`;
   try {
     await writeFile(temporary, archive, { flag: "wx", mode: 0o600 });
-    await rename(temporary, resolve(zipPath));
+    await link(temporary, resolve(zipPath));
+    await rm(temporary, { force: true });
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => {});
     throw error;
@@ -172,6 +189,12 @@ export async function packDirectory(sourceDirectory, zipPath, options = {}) {
 }
 
 function findEndRecord(bytes) {
+  if (bytes.length < 22) {
+    throw new RecoveryError("ZIP file is truncated", {
+      status: "unsupported",
+      code: "ZIP_FORMAT_INVALID",
+    });
+  }
   const minimum = Math.max(0, bytes.length - 65557);
   for (let index = bytes.length - 22; index >= minimum; index -= 1) {
     if (bytes.readUInt32LE(index) === 0x06054b50) return index;
@@ -189,7 +212,9 @@ function safeArchivePath(name) {
     normalized.includes("\0") ||
     isAbsolute(normalized) ||
     /^[A-Za-z]:/.test(normalized) ||
-    normalized.split("/").includes("..")
+    normalized.split("/").includes("..") ||
+    normalized.startsWith("/") ||
+    normalized.startsWith("//")
   ) {
     throw new RecoveryError("ZIP contains an unsafe path", {
       status: "unsupported",
@@ -199,9 +224,94 @@ function safeArchivePath(name) {
   return normalized;
 }
 
-export async function extractZip(zipPath, destinationDirectory) {
+function enforceArchivePathLimits(name, limits) {
+  if (
+    Buffer.byteLength(name, "utf8") > limits.maxPathLength ||
+    name.split("/").filter(Boolean).length > limits.maxPathDepth
+  ) {
+    throw new RecoveryError("ZIP entry path exceeds safety limits", {
+      status: "unsupported",
+      code: "ZIP_PATH_LIMIT_EXCEEDED",
+    });
+  }
+}
+
+function localZip64Sizes(extra, compressedSize, uncompressedSize) {
+  const needsUncompressed = uncompressedSize === 0xffffffff;
+  const needsCompressed = compressedSize === 0xffffffff;
+  let zip64 = null;
+  let cursor = 0;
+  while (cursor < extra.length) {
+    if (cursor + 4 > extra.length) {
+      throw new RecoveryError("ZIP local extra field is malformed", {
+        status: "unsupported",
+        code: "ZIP_FORMAT_INVALID",
+      });
+    }
+    const headerId = extra.readUInt16LE(cursor);
+    const dataSize = extra.readUInt16LE(cursor + 2);
+    cursor += 4;
+    if (cursor + dataSize > extra.length) {
+      throw new RecoveryError("ZIP local extra field is truncated", {
+        status: "unsupported",
+        code: "ZIP_FORMAT_INVALID",
+      });
+    }
+    if (headerId === 0x0001) {
+      if (zip64) {
+        throw new RecoveryError("ZIP local header has duplicate ZIP64 extra fields", {
+          status: "unsupported",
+          code: "ZIP_FORMAT_INVALID",
+        });
+      }
+      zip64 = extra.subarray(cursor, cursor + dataSize);
+    }
+    cursor += dataSize;
+  }
+  if (!needsUncompressed && !needsCompressed) {
+    return { compressedSize, uncompressedSize };
+  }
+  const expectedLength = 8 * Number(needsUncompressed) + 8 * Number(needsCompressed);
+  if (!zip64 || zip64.length !== expectedLength) {
+    throw new RecoveryError("ZIP local ZIP64 size data is missing or malformed", {
+      status: "unsupported",
+      code: "ZIP_FORMAT_INVALID",
+    });
+  }
+  let zip64Cursor = 0;
+  const readSize = () => {
+    const value = zip64.readBigUInt64LE(zip64Cursor);
+    zip64Cursor += 8;
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new RecoveryError("ZIP64 size exceeds the supported safe integer range", {
+        status: "unsupported",
+        code: "ZIP64_UNSUPPORTED",
+      });
+    }
+    return Number(value);
+  };
+  const effectiveUncompressedSize = needsUncompressed
+    ? readSize()
+    : uncompressedSize;
+  const effectiveCompressedSize = needsCompressed
+    ? readSize()
+    : compressedSize;
+  return {
+    compressedSize: effectiveCompressedSize,
+    uncompressedSize: effectiveUncompressedSize,
+  };
+}
+
+async function readArchiveIndex(zipPath, limits) {
   const bytes = await readFile(resolve(zipPath));
   const endOffset = findEndRecord(bytes);
+  const commentLength = bytes.readUInt16LE(endOffset + 20);
+  if (endOffset + 22 + commentLength !== bytes.length) {
+    throw new RecoveryError("ZIP end record is inconsistent", {
+      status: "unsupported",
+      code: "ZIP_FORMAT_INVALID",
+    });
+  }
   const entryCount = bytes.readUInt16LE(endOffset + 10);
   const centralSize = bytes.readUInt32LE(endOffset + 12);
   const centralOffset = bytes.readUInt32LE(endOffset + 16);
@@ -215,12 +325,25 @@ export async function extractZip(zipPath, destinationDirectory) {
       code: "ZIP64_UNSUPPORTED",
     });
   }
-  const destination = resolve(destinationDirectory);
-  await mkdir(destination, { recursive: true });
+  if (entryCount > limits.maxEntries) {
+    throw new RecoveryError("ZIP contains too many entries", {
+      status: "unsupported",
+      code: "ZIP_ENTRY_LIMIT_EXCEEDED",
+      diagnostics: { limit: limits.maxEntries },
+    });
+  }
+  if (centralOffset + centralSize > endOffset) {
+    throw new RecoveryError("ZIP central directory is truncated", {
+      status: "unsupported",
+      code: "ZIP_FORMAT_INVALID",
+    });
+  }
+  const entries = [];
+  const names = new Set();
+  let declaredTotalBytes = 0;
   let cursor = centralOffset;
-  let extracted = 0;
   for (let index = 0; index < entryCount; index += 1) {
-    if (bytes.readUInt32LE(cursor) !== 0x02014b50) {
+    if (cursor + 46 > centralOffset + centralSize || bytes.readUInt32LE(cursor) !== 0x02014b50) {
       throw new RecoveryError("ZIP central directory is invalid", {
         status: "unsupported",
         code: "ZIP_FORMAT_INVALID",
@@ -236,9 +359,24 @@ export async function extractZip(zipPath, destinationDirectory) {
     const commentLength = bytes.readUInt16LE(cursor + 32);
     const externalAttributes = bytes.readUInt32LE(cursor + 38);
     const localOffset = bytes.readUInt32LE(cursor + 42);
+    if (cursor + 46 + nameLength + extraLength + commentLength > centralOffset + centralSize) {
+      throw new RecoveryError("ZIP central entry is truncated", {
+        status: "unsupported",
+        code: "ZIP_FORMAT_INVALID",
+      });
+    }
     const name = safeArchivePath(
       bytes.subarray(cursor + 46, cursor + 46 + nameLength).toString("utf8"),
     );
+    enforceArchivePathLimits(name, limits);
+    const targetIdentity = name.normalize("NFC").toLowerCase();
+    if (names.has(targetIdentity)) {
+      throw new RecoveryError("ZIP contains duplicate target paths", {
+        status: "unsupported",
+        code: "ZIP_DUPLICATE_PATH_REJECTED",
+      });
+    }
+    names.add(targetIdentity);
     cursor += 46 + nameLength + extraLength + commentLength;
     if (flags & 0x0001) {
       throw new RecoveryError("Encrypted ZIP entries are unsupported", {
@@ -253,12 +391,38 @@ export async function extractZip(zipPath, destinationDirectory) {
         code: "ZIP_SYMLINK_REJECTED",
       });
     }
-    const outputPath = join(destination, ...name.split("/"));
-    if (name.endsWith("/")) {
-      await mkdir(outputPath, { recursive: true });
-      continue;
+    if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
+      throw new RecoveryError("ZIP64 archives are not supported", {
+        status: "unsupported",
+        code: "ZIP64_UNSUPPORTED",
+      });
     }
-    if (bytes.readUInt32LE(localOffset) !== 0x04034b50) {
+    if (uncompressedSize > limits.maxEntryBytes) {
+      throw new RecoveryError("ZIP entry exceeds the uncompressed size limit", {
+        status: "unsupported",
+        code: "ZIP_ENTRY_SIZE_LIMIT_EXCEEDED",
+        diagnostics: { limit: limits.maxEntryBytes },
+      });
+    }
+    declaredTotalBytes += uncompressedSize;
+    if (declaredTotalBytes > limits.maxTotalBytes) {
+      throw new RecoveryError("ZIP exceeds the total uncompressed size limit", {
+        status: "unsupported",
+        code: "ZIP_TOTAL_SIZE_LIMIT_EXCEEDED",
+        diagnostics: { limit: limits.maxTotalBytes },
+      });
+    }
+    if (
+      uncompressedSize > 0 &&
+      (compressedSize === 0 || uncompressedSize / compressedSize > limits.maxCompressionRatio)
+    ) {
+      throw new RecoveryError("ZIP entry exceeds the compression ratio limit", {
+        status: "unsupported",
+        code: "ZIP_COMPRESSION_RATIO_EXCEEDED",
+        diagnostics: { limit: limits.maxCompressionRatio },
+      });
+    }
+    if (localOffset + 30 > bytes.length || bytes.readUInt32LE(localOffset) !== 0x04034b50) {
       throw new RecoveryError("ZIP local entry is invalid", {
         status: "unsupported",
         code: "ZIP_FORMAT_INVALID",
@@ -266,29 +430,150 @@ export async function extractZip(zipPath, destinationDirectory) {
     }
     const localNameLength = bytes.readUInt16LE(localOffset + 26);
     const localExtraLength = bytes.readUInt16LE(localOffset + 28);
+    if (localOffset + 30 + localNameLength + localExtraLength > bytes.length) {
+      throw new RecoveryError("ZIP local entry is truncated", {
+        status: "unsupported",
+        code: "ZIP_FORMAT_INVALID",
+      });
+    }
+    const localFlags = bytes.readUInt16LE(localOffset + 6);
+    const localMethod = bytes.readUInt16LE(localOffset + 8);
+    const localChecksum = bytes.readUInt32LE(localOffset + 14);
+    const localCompressedSize = bytes.readUInt32LE(localOffset + 18);
+    const localUncompressedSize = bytes.readUInt32LE(localOffset + 22);
+    const localExtraOffset = localOffset + 30 + localNameLength;
+    const localSizes = localZip64Sizes(
+      bytes.subarray(localExtraOffset, localExtraOffset + localExtraLength),
+      localCompressedSize,
+      localUncompressedSize,
+    );
+    const localName = safeArchivePath(
+      bytes.subarray(localOffset + 30, localOffset + 30 + localNameLength).toString("utf8"),
+    );
+    if (
+      localName !== name ||
+      localFlags !== flags ||
+      localMethod !== method ||
+      localChecksum !== checksum ||
+      localSizes.compressedSize !== compressedSize ||
+      localSizes.uncompressedSize !== uncompressedSize
+    ) {
+      throw new RecoveryError("ZIP central and local headers disagree", {
+        status: "unsupported",
+        code: "ZIP_HEADER_MISMATCH",
+      });
+    }
     const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
-    const compressed = bytes.subarray(dataOffset, dataOffset + compressedSize);
-    const content =
-      method === 0
-        ? Buffer.from(compressed)
-        : method === 8
-          ? inflateRawSync(compressed)
-          : null;
-    if (!content) {
+    if (dataOffset + compressedSize > bytes.length) {
+      throw new RecoveryError("ZIP entry data is truncated", {
+        status: "unsupported",
+        code: "ZIP_FORMAT_INVALID",
+      });
+    }
+    if (![0, 8].includes(method)) {
       throw new RecoveryError(`Unsupported ZIP compression method: ${method}`, {
         status: "unsupported",
         code: "ZIP_COMPRESSION_UNSUPPORTED",
       });
     }
-    if (content.length !== uncompressedSize || crc32(content) !== checksum) {
-      throw new RecoveryError(`ZIP integrity failed for ${name}`, {
-        status: "failed",
-        code: "ZIP_INTEGRITY_FAILED",
-      });
-    }
-    await mkdir(dirname(outputPath), { recursive: true });
-    await writeFile(outputPath, content, { flag: "wx", mode: 0o600 });
-    extracted += 1;
+    entries.push({ name, flags, method, checksum, compressedSize, uncompressedSize, dataOffset, unixMode });
   }
-  return { destination, entries: extracted };
+  if (cursor !== centralOffset + centralSize) {
+    throw new RecoveryError("ZIP central directory size is inconsistent", {
+      status: "unsupported",
+      code: "ZIP_FORMAT_INVALID",
+    });
+  }
+  return entries;
+}
+
+function integrityTransform(entry, limits, totals) {
+  let checksum = 0xffffffff;
+  let bytes = 0;
+  const transform = new Transform({
+    transform(chunk, encoding, callback) {
+      bytes += chunk.length;
+      totals.bytes += chunk.length;
+      if (bytes > limits.maxEntryBytes || totals.bytes > limits.maxTotalBytes) {
+        callback(new RecoveryError("ZIP extraction exceeded a size limit", {
+          status: "unsupported",
+          code: bytes > limits.maxEntryBytes
+            ? "ZIP_ENTRY_SIZE_LIMIT_EXCEEDED"
+            : "ZIP_TOTAL_SIZE_LIMIT_EXCEEDED",
+        }));
+        return;
+      }
+      for (const byte of chunk) checksum = crcTable[(checksum ^ byte) & 0xff] ^ (checksum >>> 8);
+      callback(null, chunk);
+    },
+    flush(callback) {
+      checksum = (checksum ^ 0xffffffff) >>> 0;
+      if (bytes !== entry.uncompressedSize || checksum !== entry.checksum) {
+        callback(new RecoveryError("ZIP entry integrity validation failed", {
+          status: "failed",
+          code: "ZIP_INTEGRITY_FAILED",
+        }));
+        return;
+      }
+      callback();
+    },
+  });
+  return transform;
+}
+
+export async function extractZip(zipPath, destinationDirectory, options = {}) {
+  const limits = { ...DEFAULT_ZIP_LIMITS, ...(options.limits ?? {}) };
+  const entries = await readArchiveIndex(zipPath, limits);
+  const destination = resolve(destinationDirectory);
+  const destinationDetails = await stat(destination).catch(() => null);
+  if (destinationDetails && !destinationDetails.isDirectory()) {
+    throw new RecoveryError("ZIP destination is not a directory", {
+      status: "needsInput",
+      code: "ZIP_DESTINATION_INVALID",
+    });
+  }
+  if (destinationDetails && (await readdir(destination)).length > 0) {
+    throw new RecoveryError("ZIP destination is not empty", {
+      status: "needsInput",
+      code: "ZIP_DESTINATION_NOT_EMPTY",
+      diagnostics: { safeToDelete: false },
+    });
+  }
+  await mkdir(destination, { recursive: true, mode: 0o700 });
+  const totals = { bytes: 0 };
+  let extracted = 0;
+  try {
+    for (const entry of entries) {
+      const outputPath = join(destination, ...entry.name.split("/"));
+      if (entry.name.endsWith("/")) {
+        await mkdir(outputPath, { recursive: true, mode: 0o700 });
+        continue;
+      }
+      await mkdir(dirname(outputPath), { recursive: true, mode: 0o700 });
+      const source = entry.compressedSize === 0
+        ? Readable.from([])
+        : createReadStream(resolve(zipPath), {
+            start: entry.dataOffset,
+            end: entry.dataOffset + entry.compressedSize - 1,
+          });
+      const stages = [source];
+      if (entry.method === 8) stages.push(createInflateRaw());
+      stages.push(
+        integrityTransform(entry, limits, totals),
+        createWriteStream(outputPath, { flags: "wx", mode: 0o600 }),
+      );
+      await pipeline(...stages);
+      extracted += 1;
+    }
+  } catch (error) {
+    if (!destinationDetails) {
+      await rm(destination, { recursive: true, force: true });
+    } else {
+      for (const entry of await readdir(destination)) {
+        await rm(join(destination, entry), { recursive: true, force: true });
+      }
+    }
+    throw error;
+  }
+  return { destination, entries: extracted, totalBytes: totals.bytes };
 }

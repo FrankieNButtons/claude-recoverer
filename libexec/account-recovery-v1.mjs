@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   copyFile,
   mkdir,
@@ -40,6 +40,7 @@ import {
 import { readAccountMembership } from "../src/claude/account-membership.mjs";
 import { recoverRemoteAsset } from "../src/assets/recovery.mjs";
 import { stageDirectoryTransaction } from "../src/packages/staging-transaction.mjs";
+import { openExportSource } from "../src/packages/export-source.mjs";
 import {
   deriveAccountCompleteness,
   emptyProjectContextStatistics,
@@ -114,7 +115,8 @@ Selection:
 
 Other:
   --organization-id UUID       Optional highest-priority override
-  --export-zip PATH            Original export ZIP name as trusted evidence
+  --export-zip PATH            Official export ZIP source or original-name evidence
+  --destination-parent PATH    Allocate a unique package directory below PATH
   --known-resource-url URL     Trusted claude.ai API URL evidence; repeatable
   --recovery-manifest PATH     Existing recovery Manifest; repeatable
   --metadata-file PATH         Supported local metadata; repeatable
@@ -188,6 +190,7 @@ function parseArgs(argv) {
     ["--export-zip", "exportArchivePath"],
     ["--export-dir", "exportDir"],
     ["--bundle-dir", "bundleDir"],
+    ["--destination-parent", "destinationParent"],
     ["--package", "packagePath"],
     ["--zip-out", "zipOut"],
     ["--projects", "projects"],
@@ -202,6 +205,8 @@ function parseArgs(argv) {
     ["--auth-provider", "authProvider"],
     ["--cookie-file", "cookieFile"],
     ["--cdp-endpoint", "cdpEndpoint"],
+    ["--user-agent", "userAgent"],
+    ["--user-agent-browser", "userAgentBrowser"],
     ["--concurrency", "concurrency"],
     ["--membership-concurrency", "membershipConcurrency"],
     ["--membership-policy", "membershipPolicy"],
@@ -258,6 +263,10 @@ function parseArgs(argv) {
     }
     if (argument === "--delete-cookie-file-after-use") {
       options.deleteCookieFileAfterUse = true;
+      continue;
+    }
+    if (argument === "--delete-credential-after-use") {
+      options.deleteCredentialAfterUse = true;
       continue;
     }
     if (argument === "--help" || argument === "-h") {
@@ -329,6 +338,7 @@ function parseArgs(argv) {
     "edgeBinary",
     "cookieFile",
     "exportArchivePath",
+    "destinationParent",
     "importBackupDir",
   ]) {
     if (options[property]) options[property] = resolve(options[property]);
@@ -345,10 +355,14 @@ function parseArgs(argv) {
     options.authProvider = "chromium-profile-custom";
   }
   if (["inventory", "prepare"].includes(command)) {
-    if (!options.exportDir) throw new Error("Missing --export-dir");
+    if (!options.exportDir && !options.exportArchivePath) {
+      throw new Error("Missing --export-dir or --export-zip");
+    }
   }
-  if (command === "prepare" && !options.bundleDir) {
-    throw new Error("Missing --bundle-dir");
+  if (command === "prepare") {
+    if (Boolean(options.bundleDir) === Boolean(options.destinationParent)) {
+      throw new Error("Provide exactly one of --bundle-dir or --destination-parent");
+    }
   }
   if (["validate", "list", "import"].includes(command) && !options.packagePath) {
     throw new Error("Missing --package");
@@ -942,6 +956,7 @@ async function inventoryAccount(options, session, source = null) {
     organizationId: options.organizationId,
     organizationSource: options.organizationResolution.source,
     organizationDiagnostics: options.organizationResolution.diagnostics,
+    exportSource: options.exportSourceReport,
     projectCount: options.selectedProjects.length,
     conversationCount: source.conversations.length,
     confirmedProjectConversationCount: membership.projectByConversation.size,
@@ -1412,7 +1427,20 @@ async function buildPreparedAccount(options, session, source = null) {
 }
 
 async function prepareAccount(options, session, source = null) {
-  const destination = options.bundleDir;
+  if (options.destinationParent) {
+    const parentDetails = await stat(options.destinationParent).catch(() => null);
+    if (!parentDetails?.isDirectory()) {
+      throw new RecoveryError("Destination parent must be an existing directory", {
+        status: "needsInput",
+        code: "PACKAGE_DESTINATION_PARENT_INVALID",
+        diagnostics: { safeToDelete: false },
+      });
+    }
+  }
+  const destination = options.bundleDir ?? join(
+    options.destinationParent,
+    `claude-account-recovery-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}`,
+  );
   const transaction = await stageDirectoryTransaction({
     destination,
     force: options.force,
@@ -1432,6 +1460,7 @@ async function prepareAccount(options, session, source = null) {
     ...transaction.value,
     bundleDir: destination,
     validation: { ...transaction.validation, root: destination },
+    exportSource: options.exportSourceReport,
   };
 }
 
@@ -2357,6 +2386,7 @@ async function importAccount(options) {
 
 async function main() {
   let authorized = null;
+  let exportSource = null;
   try {
     const options = parseArgs(process.argv.slice(2));
     if (options.help) {
@@ -2365,6 +2395,14 @@ async function main() {
     }
     let source = null;
     if (["inventory", "prepare"].includes(options.command)) {
+      exportSource = await openExportSource(options);
+      options.exportDir = exportSource.root;
+      options.exportSourceReport = {
+        type: exportSource.type,
+        rootName: basename(exportSource.root),
+        archiveProvided: Boolean(exportSource.archivePath),
+        safety: exportSource.diagnostics,
+      };
       source = await readSource(options);
       options.selectedProjects = resolveSelection(
         options.projects,
@@ -2419,7 +2457,11 @@ async function main() {
     );
     process.exitCode = exitCodeFor(result.status);
   } finally {
-    await authorized?.session.close();
+    try {
+      await authorized?.session.close();
+    } finally {
+      await exportSource?.cleanup();
+    }
   }
 }
 

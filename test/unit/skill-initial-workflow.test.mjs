@@ -18,14 +18,13 @@ function run(args) {
   );
 }
 
-test("account rescue initial questions remain in the required fixed order", async () => {
+test("account rescue uses the compact preflight, auth choice, Organization, and build flow", async () => {
   const skill = await readSkillFile("SKILL.md");
   const orderedMarkers = [
-    "official full-account export directory or ZIP",
-    "signed-in browser can still view Claude conversations or Projects",
-    "request permission to discover local AuthProviders",
-    "absolute path to a user-created Cookie jar",
-    "Confirm the package destination and recovery scope",
+    "request the official full-account export directory or ZIP",
+    "run read-only AuthProvider and User-Agent discovery automatically",
+    "Organization UUID inferred from the export filename",
+    "Build all Projects and conversations",
   ];
   let previousIndex = -1;
   for (const marker of orderedMarkers) {
@@ -35,7 +34,7 @@ test("account rescue initial questions remain in the required fixed order", asyn
   }
   assert.match(skill, /\[account-rescue\.md\]\(references\/account-rescue\.md\)/);
   assert.match(skill, /\[authentication\.md\]\(references\/authentication\.md\)/);
-  assert.doesNotMatch(skill, /temporary copy of a supported browser profile/);
+  assert.match(skill, /Cowork import remains a separate authorization/);
 });
 
 test("account rescue reference defines all source classifications and split authorization", async () => {
@@ -48,7 +47,7 @@ test("account rescue reference defines all source classifications and split auth
   ]) {
     assert.match(rescue, new RegExp(classification));
   }
-  assert.match(rescue, /core data source for building a complete recovery package/);
+  assert.match(rescue, /core data source for complete rescue/);
   assert.match(rescue, /second, independent authorization/);
   assert.match(rescue, /account inventory \\\n\s+--auth-provider PROVIDER-ID/);
   assert.match(rescue, /account prepare \\\n\s+--auth-provider PROVIDER-ID/);
@@ -65,17 +64,16 @@ test("account rescue reference defines all source classifications and split auth
   );
 });
 
-test("offline rescue cannot precede browser and Provider decisions", async () => {
+test("offline rescue cannot precede authentication discovery and selection", async () => {
   const [skill, rescue, authentication] = await Promise.all([
     readSkillFile("SKILL.md"),
     readSkillFile("references", "account-rescue.md"),
     readSkillFile("references", "authentication.md"),
   ]);
-  assert.match(skill, /Do not choose offline mode while browser availability is unknown/);
   assert.match(skill, /A missing selected AuthProvider is not a reason to downgrade/);
-  assert.match(rescue, /Do not select offline while the answer is unknown/);
+  assert.match(rescue, /Do not infer that offline is desired/);
   assert.match(rescue, /--acknowledge-incomplete-offline/);
-  assert.match(authentication, /Do not choose offline merely because no Provider has been selected yet/);
+  assert.match(authentication, /Do not\s+choose offline merely because no Provider has been selected yet/);
 });
 
 test("Skill documents ZIP evidence, shared-path provenance, and no reconstruction command", async () => {
@@ -91,14 +89,19 @@ test("Skill documents ZIP evidence, shared-path provenance, and no reconstructio
   assert.match(output, /nonexistent UUID-based download endpoint/);
 });
 
-test("authentication reference requires consent, explicit selection, and provider continuity", async () => {
+test("authentication reference permits safe discovery but requires explicit selection and provider continuity", async () => {
   const authentication = await readSkillFile("references", "authentication.md");
-  assert.match(authentication, /Do not run discovery until the user permits it/);
+  assert.match(authentication, /authorizes\s+read-only AuthProvider and User-Agent discovery/);
+  assert.match(authentication, /not authorization\s+to access a Profile or account/);
   assert.match(authentication, /Present only the Provider name, Profile name, and availability state/);
   assert.match(authentication, /Do not select a convenient default/);
   assert.match(authentication, /every online workflow command must carry the same Provider explicitly/);
-  assert.match(authentication, /will not open or display its contents/);
+  assert.match(authentication, /must not open, read, summarize, or display a user-provided Cookie file/);
   assert.match(authentication, /Do not pass Cookie plaintext through arguments or environment variables/);
+  assert.match(authentication, /keep the same Agent turn active/);
+  assert.match(authentication, /Poll that exact session at least every 30 seconds/);
+  assert.match(authentication, /without asking the user to report submission/);
+  assert.match(authentication, /an open browser tab is not evidence/);
   assert.match(authentication, /queries `\/api\/organizations`/);
   assert.match(authentication, /never as a non-match/);
   assert.match(authentication, /shared per-session readiness|share one Promise/);

@@ -5,6 +5,8 @@ import {
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import { access, stat } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 export function coworkBaseCandidates(platform = process.platform) {
@@ -160,6 +162,66 @@ export function discoverTemplateSessionId(coworkRoot) {
       left.sessionId.localeCompare(right.sessionId),
   );
   return candidates[0]?.sessionId ?? null;
+}
+
+export const COWORK_NEXT_ACTIONS = Object.freeze([
+  "Start Claude Desktop",
+  "Create a standalone Cowork conversation",
+  "Create a Project",
+  "Create a conversation inside the Project",
+  "Quit Claude Desktop completely",
+  "Retry the command",
+  "Provide --cowork-root explicitly if needed",
+]);
+
+export async function diagnoseCoworkRoot(options = {}) {
+  const explicit = Boolean(options.explicit);
+  const installations = options.installations ?? discoverCoworkInstallations();
+  const root = resolve(options.root ?? discoverCoworkRoot());
+  const result = (code, diagnostics = {}) => ({
+    ok: false,
+    code,
+    root,
+    discoveredInstallations: installations.length,
+    nextActions: COWORK_NEXT_ACTIONS,
+    ...diagnostics,
+  });
+  let details;
+  try {
+    details = await stat(root);
+    await access(root, fsConstants.R_OK);
+  } catch (error) {
+    if (["EACCES", "EPERM"].includes(error?.code)) {
+      return result("COWORK_PERMISSION_DENIED");
+    }
+    return result(explicit ? "COWORK_ROOT_INVALID" : "COWORK_INSTALLATION_NOT_FOUND");
+  }
+  if (!details.isDirectory()) return result("COWORK_ROOT_INVALID");
+  const spacesPath = join(root, "spaces.json");
+  try {
+    await access(spacesPath, fsConstants.R_OK);
+  } catch (error) {
+    if (["EACCES", "EPERM"].includes(error?.code)) {
+      return result("COWORK_PERMISSION_DENIED");
+    }
+    return result("COWORK_NOT_INITIALIZED", { rootReadable: true });
+  }
+  if (!discoverTemplateSessionId(root)) {
+    return result("COWORK_STATE_INSUFFICIENT", {
+      rootReadable: true,
+      spacesIndexReadable: true,
+    });
+  }
+  return {
+    ok: true,
+    code: "COWORK_READY",
+    root,
+    rootReadable: true,
+    spacesIndexReadable: true,
+    templateSessionPresent: true,
+    discoveredInstallations: installations.length,
+    nextActions: [],
+  };
 }
 
 export function requireTemplateSessionId(coworkRoot, configured) {

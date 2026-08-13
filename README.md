@@ -5,241 +5,200 @@
 </p>
 
 <p align="center">
-  <strong>Rescue Claude account data, build portable recovery packages, and migrate Claude Desktop Cowork Projects and conversations.</strong>
+  <strong>Rescue Claude account exports and move Claude Desktop Cowork Projects and conversations.</strong>
 </p>
 
 <p align="center">
-  <img alt="Version 0.2.1" src="https://img.shields.io/badge/version-0.2.1-6366f1">
+  <img alt="Version 0.2.2" src="https://img.shields.io/badge/version-0.2.2-6366f1">
   <img alt="Node.js 20 or newer" src="https://img.shields.io/badge/Node.js-%E2%89%A520-22c55e">
   <img alt="CLI and Agent Skill" src="https://img.shields.io/badge/interface-CLI%20%2B%20Agent%20Skill-06b6d4">
   <img alt="Experimental" src="https://img.shields.io/badge/status-experimental-f59e0b">
-  <img alt="Tested on macOS" src="https://img.shields.io/badge/tested-macOS-64748b">
 </p>
 
-ClaudeRecoverer is a cross-platform Node.js CLI and self-contained Agent Skill for recovering data from official Claude account exports, supplementing it with files that remain accessible through an authorized local browser session, and importing the resulting pure-data package into Claude Desktop Cowork.
-
-It also provides a separate Cowork portability workflow for backing up and migrating local Projects and standalone conversations without relying on a Claude account or cloud sync.
-
-The current public distribution target is the self-contained Agent Skill. The CLI remains an advanced, source-checkout interface and is intentionally not published to npm yet.
+ClaudeRecoverer is an experimental, unofficial Node.js CLI and self-contained Agent Skill. It combines an official Claude account export with files and Project metadata that remain available to an authorized session, validates the result, and writes a portable recovery ZIP. A separate workflow backs up and imports local Claude Desktop Cowork data without account binding or cloud sync.
 
 > [!IMPORTANT]
-> ClaudeRecoverer is experimental and unofficial. It is not affiliated with Anthropic. Use it only with accounts, exports, browser sessions, and local Cowork data that you own or are authorized to recover. Always validate a package and back up the destination before importing it.
+> ClaudeRecoverer is not affiliated with Anthropic and is not an authentication-bypass tool. Use it only with accounts, exports, browser sessions, and local data that you own or are authorized to recover. A recovery package contains private conversations and files.
 
-## Why this project exists
+## Recommended setup
 
-A disabled Claude organization may prevent new or continued conversations while parts of the account remain readable. Official exports preserve much of the conversation structure, and an existing authenticated browser session may still provide Project membership metadata or original generated files. ClaudeRecoverer turns those sources into a validated, portable recovery package instead of leaving the recovery process as a collection of one-off scripts.
+Use the bundled Agent Skill with **Codex**. The Skill follows the OpenAI Skill format and guides the Agent through source validation, local credential entry, package construction, validation, and optional Cowork import. A frontier model is not required: the CLI performs the deterministic work and the Agent mainly selects and sequences supported commands.
 
-The best currently known recovery condition is:
+- Recommended: Codex + the `claude-recoverer` Skill.
+- Advanced: run the CLI directly from a source checkout.
+- Node.js 20 or newer is required.
+- Account rescue requires an official Claude full-account export ZIP or extracted directory.
+- Cowork backup/import requires local Claude Desktop Cowork data, but no Claude login or Cookie.
 
-1. an official full-account export is available; and
-2. a signed-in browser can still open Claude account pages, view conversations or Projects, and download files, even though prompts fail with `Your Organization has been disabled`.
+The public distribution target is currently the self-contained Skill. The CLI is not published to npm yet.
 
-An export alone is still a valuable preserved source. Version 0.2.1 can
-archive it offline only after explicit acceptance of incomplete Project
-membership and online files. Account rescue otherwise pursues the best available
-result and requires browser availability, Provider discovery permission, and
-Provider selection to be resolved before choosing offline mode. Login-only rescue
-is limited to known resources with sufficient identifiers and paths.
+## What it recovers
 
-## What it can recover
-
-| Workflow | Source | Result |
+| Workflow | Input | Output |
 | --- | --- | --- |
-| Account rescue | Official Claude export plus optional authenticated access | Portable account recovery package |
-| Complete Project recovery | Exported Project metadata, conversations, documents, and accessible knowledge files | Cowork Project with Description, Instructions, Memory, files, and related conversations |
-| Output recovery | Conversation ID and output path, filename, or exported file UUID | Original binary when the Claude endpoint remains accessible |
-| Cowork backup | Local Claude Desktop Cowork state and linked Project folders | Selectable, portable Cowork package |
-| Cowork import | Account or Cowork recovery package | Projects and standalone conversations restored into local Cowork |
+| Account rescue | Official export, optionally enriched by an authorized session | Validated account recovery package |
+| Complete Project recovery | Project metadata, conversations, documents, and accessible knowledge files | Project with Description, Instructions, Memory, files, and related conversations |
+| Output recovery | Conversation ID plus path/name or exported file UUID | Original binary when Claude still serves it |
+| Cowork backup | Local Cowork state and selected linked Project files | Portable Cowork backup |
+| Cowork import | Account or Cowork package | Projects and selected standalone conversations in local Cowork |
 
-Recovery packages can contain:
+Packages may include prompts, replies, exported thinking/tool events, uploads, outputs, Project relationships and context, hashes, completeness reports, and import provenance. They never contain Cookie plaintext, browser databases, OAuth state, or executable recovery code.
 
-- Project and conversation relationships;
-- prompts, responses, exported execution records, uploads, and outputs;
-- Project Description, Instructions, Memory, documents, and knowledge files;
-- Cowork transcripts, native Space metadata, and selected linked Project files;
-- hashes, completeness state, idempotence metadata, and rollback information.
+## Authentication and platform support
 
-If an original output has expired and returns `404`, the package records it as
-unavailable. The schema and validator can represent an externally produced
-`reconstructed` asset with explicit provenance, but this release has no supported
-automatic reconstruction command and never executes exported JS, Python, or shell
-generation traces. Reconstructed content is never reported as the original binary.
+ClaudeRecoverer supports two practical paths for online enrichment:
 
-## Recovery model
-
-```mermaid
-flowchart LR
-    A["Official Claude export"] --> C["Account recovery package"]
-    B["Explicitly selected AuthProvider"] -. "optional enrichment" .-> C
-    D["Local Cowork state"] --> E["Cowork portable package"]
-    C --> V["Validate and inspect"]
-    E --> V
-    V --> I["Selective Cowork import"]
-    I --> Q["Verify and test idempotence"]
-```
-
-Package construction and Cowork import are intentionally separate actions. A package is pure data: it does not contain Cookies, browser databases, OAuth state, account configuration, or executable recovery tools.
-
-## Known limitations
-
-- Claude may return HTTP `404` for deleted historical outputs. The resulting
-  package can remain structurally valid while incomplete, and one failed
-  download task may correspond to multiple missing resource references.
-- Shared-path references cannot all be proven to represent independent
-  historical binary versions.
-- This release has no supported automatic reconstruction command.
-- Cowork transcript recovery is linear and does not guarantee the original
-  conversation branch topology.
-- `ok: true` means structurally valid; it does not mean `complete: true`.
-
-## Requirements
-
-- Node.js 20 or newer;
-- an official Claude account export for account rescue;
-- Claude Desktop Cowork only when backing up or importing local Cowork data;
-- optional authorized browser/Profile, local CDP endpoint, or user-created Cookie file for online enrichment.
-
-The guided rescue workflow benefits from an Agent with Computer Use when browser or desktop interaction is required. The deterministic CLI itself remains usable directly from a terminal.
-
-## Quick start
-
-From a source checkout:
+1. **Cookie Input — recommended and cross-platform.** The CLI opens a page bound to `127.0.0.1`. Paste Cookie data and optionally select a detected User-Agent. The value stays in the local process; the Agent does not read it and the recovery package does not store it.
+2. **Automatic browser Profile access — currently macOS only.** Chrome, Edge, Brave, and Chromium Profiles can be discovered and verified on macOS. Windows and Linux users should use Cookie Input for now.
 
 ```bash
-npm link
-claude-recoverer --help
-claude-recoverer doctor --workflow all
-claude-recoverer self-test --mode sandbox --json
-```
-
-Discover authentication providers without exposing Cookie values:
-
-```bash
+claude-recoverer auth cookie-input --json
 claude-recoverer auth discover --json
-claude-recoverer auth verify --provider <provider-id> --json
+claude-recoverer auth user-agent discover --json
 ```
 
-The user must explicitly select a discovered provider. If automatic browser access is unavailable, pass only the absolute path of a user-created Cookie jar or restricted Cookie JSON file to the `cookie-file` provider. Do not paste Cookie values into chat, arguments, environment variables, reports, or package manifests.
+Browser discovery lists capabilities only. The user must explicitly select one Provider before ClaudeRecoverer accesses an account.
 
-### Build an account recovery package
+## Getting Cookie data safely
 
-Start with read-only checks, then build and validate the package:
+### Option A: Cookie-Editor
+
+![Cookie-Editor](docs/assets/cookie_editor.png)
+
+[Cookie-Editor](https://cookie-editor.com/) is the recommended multi-format export tool. Official downloads:
+
+- [Chrome / Chromium browsers](https://chrome.google.com/webstore/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm)
+- [Firefox](https://addons.mozilla.org/addon/cookie-editor)
+- [Microsoft Edge](https://microsoftedge.microsoft.com/addons/detail/cookieeditor/neaplmfkghagebokkhpjpoebhdledlfi)
+- [Opera](https://addons.opera.com/en/extensions/details/cookie-editor-2/)
+- [Safari](https://apps.apple.com/app/apple-store/id6446215341)
+- [GitHub source and releases](https://github.com/Moustachauve/cookie-editor)
+
+1. Sign in to `https://claude.ai/` in your browser.
+2. Open Cookie-Editor for the Claude tab.
+3. Export Header String, JSON, or Netscape format.
+4. Paste the result only into ClaudeRecoverer's local Cookie Input page.
+5. Close the page after verification. Sign out of Claude when the rescue is complete if you want to invalidate the session.
+
+ClaudeRecoverer automatically recognizes supported Header String, Cookies Editor, Netscape, and scoped JSON formats.
+
+### Option B: browser Developer Tools
+
+1. Open `https://claude.ai/` and the browser Developer Tools.
+2. Select **Network**, reload the page, and choose a same-origin request such as `new` or an `/api/...` request.
+3. Under **Request Headers**, copy only the value of the `Cookie` header.
+4. Paste it into ClaudeRecoverer's local Cookie Input page. Do not paste it into chat, a command argument, an environment variable, an Issue, or a screenshot.
+
+If documenting the process, crop or redact every Cookie value, session identifier, signed URL, email address, and Organization ID before sharing the screenshot.
+
+![Finding the Cookie request header in browser DevTools](docs/assets/dev_cookie.png)
+
+## Account rescue with the Skill
+
+A normal guided rescue requires only a few decisions:
+
+1. Give the Agent the official account-export ZIP.
+2. After preflight, choose Cookie Input or one discovered macOS browser Profile.
+3. If several Organizations remain genuinely ambiguous, select the matching one.
+4. Wait while the Agent builds, validates, packs, and independently validates a uniquely named recovery ZIP.
+
+Example user request:
+
+```text
+Use this official Claude export to build a complete account recovery package.
+Save it in the current directory. Report every unavailable file and do not import
+anything into Cowork yet.
+```
+
+Direct CLI outline:
 
 ```bash
 claude-recoverer doctor \
   --workflow account \
-  --export-dir /absolute/path/to/claude-export
+  --export-zip /absolute/path/to/official-export.zip \
+  --json
 
 claude-recoverer account prepare \
-  --auth-provider <provider-id> \
-  --export-dir /absolute/path/to/claude-export \
-  --export-zip /absolute/path/to/data-organization-export.zip \
-  --bundle-dir /absolute/path/to/recovery-package
+  --auth-provider cookie-file \
+  --cookie-file /absolute/path/from-cookie-input.json \
+  --export-zip /absolute/path/to/official-export.zip \
+  --destination-parent /absolute/existing/directory \
+  --projects all \
+  --conversations all \
+  --membership-policy strict
 
-claude-recoverer account validate \
-  --package /absolute/path/to/recovery-package
-
+claude-recoverer account validate --package /absolute/path/to/package
 claude-recoverer account pack \
-  --bundle-dir /absolute/path/to/recovery-package \
-  --zip-out /absolute/path/to/claude-recovery.zip
+  --bundle-dir /absolute/path/to/package \
+  --zip-out /absolute/path/to/package.zip
+claude-recoverer account validate --package /absolute/path/to/package.zip
 ```
 
-Use `claude-recoverer account --help` for Project/conversation selection, missing-output policy, concurrency, and provider-specific options.
+Use `claude-recoverer account --help` for selection and advanced options. Do not pre-create or delete the final package directory; use a new destination or `--destination-parent`.
 
-### Back up local Cowork
+## Cowork backup and import
 
-This workflow does not require a Claude account, browser, organization ID, or Cookies:
+Local Cowork backup needs no Claude account, Organization ID, browser, or Cookie:
 
 ```bash
 claude-recoverer cowork inventory
-
 claude-recoverer cowork export \
   --zip-out /absolute/path/to/cowork-backup.zip \
   --projects all \
   --conversations all \
   --project-files safe
-
-claude-recoverer cowork validate \
-  --package /absolute/path/to/cowork-backup.zip
+claude-recoverer cowork validate --package /absolute/path/to/cowork-backup.zip
 ```
 
-`--project-files safe` excludes common dependency folders, source-control internals, environment files, credential-like files, private keys, symlinks, and files larger than 50 MiB.
+`--project-files safe` excludes common dependency, source-control, environment, credential-like, private-key, symlink, and oversized files.
 
-### Import into Cowork
-
-Quit Claude Desktop first, preserve a recoverable backup, validate the package, and treat import as a separate authorization:
+Import is a separate authorization. Quit Claude Desktop first and preserve a backup of the current Cowork state:
 
 ```bash
 claude-recoverer account import \
-  --package /absolute/path/to/claude-recovery.zip \
+  --package /absolute/path/to/account-recovery.zip \
   --projects all \
   --conversations confirmed-standalone \
   --project-root /absolute/path/to/project-folders
 ```
 
-The importer can infer the common linked-folder parent used by existing native Cowork Spaces, while `--project-root` lets the user choose another destination. Import workflows preserve conflict backups and support repeat-import idempotence checks.
+Do not import `export-only` or `unclassified` conversations as standalone by default. Repeated imports should be verified for idempotence.
 
-## Agent Skill
+## Reading the result
 
-The self-contained Skill lives at [`skills/claude-recoverer/`](skills/claude-recoverer/). Its `SKILL.md` performs a fixed initial intake, routes each request to one focused workflow, and uses the bundled hashed runtime instead of silently depending on a repository or global CLI installation.
+- `ok: true`: package structure and referenced hashes validate.
+- `complete: true`: every item in the selected recovery scope is available.
+- `activeComplete`: completeness of currently confirmed Project and standalone content.
+- `originalOutputsComplete`: every historical output is independently available as its original binary.
+- `recoveryOutputsComplete`: every output has a usable downloaded or explicitly reconstructed asset.
+- `projectContextsComplete`: selected Project Description, Instructions, Memory, documents, and knowledge files are complete.
 
-Build and verify the distributable Skill:
+These fields describe different boundaries. A useful, valid package may have `ok: true` and `complete: false`.
 
-```bash
-npm run build:skill
-npm run verify:skill
-npm run release:skill
-```
+## Current limitations
 
-`release:skill` produces `dist/claude-recoverer-skill-v0.2.1.zip` and a
-matching `.sha256` file. It rebuilds the hashed runtime, rejects local metadata,
-extracts the finished archive into an isolated temporary directory, and runs the
-Skill self-test before reporting success.
-
-The initial account-rescue intake asks for:
-
-1. the local path to an official full-account export;
-2. whether a signed-in browser can still view account content or download files;
-3. permission to discover local authentication providers and the user's explicit selection;
-4. alternatively, only the path to a user-created Cookie file, never Cookie plaintext;
-5. package destination and selection, followed by separate authorization for any Cowork import.
+- Claude may delete historical outputs, expire them, or replace same-path historical versions. Those resources commonly return HTTP `404` and cannot be downloaded by this tool.
+- Several exported UUIDs may refer to one conversation/path. ClaudeRecoverer stores one physical binary and reports `shared-path` / `identity-ambiguous` provenance rather than claiming independent versions.
+- There is no supported automatic workflow for reconstructing expired files from exported Python, JavaScript, shell, or tool-execution traces. ClaudeRecoverer never executes those traces automatically.
+- Cowork transcripts are currently compiled linearly; original conversation branch topology is not guaranteed.
+- To bound traffic and reduce unnecessary repeated access to Claude, each output-file download attempt currently has a 10-second budget. A large file that cannot finish within that window on the current connection may be reported as a transient failure. Try again on a stable connection and compare independently validated packages.
+- `complete` is therefore not a universal measure of rescue quality. Historical 404s, shared paths, and intentionally unsupported reconstruction can keep it false. A stable repeated result—same successful task count, same hashes, and the same explicit 404 set—is a stronger practical completion signal.
+- Real tests found that simply increasing the overall request budget on a low-bandwidth connection did not reliably improve the full-package success rate, so the conservative limit remains for now.
+- Automatic browser Profile authentication is currently macOS-only. Cookie Input is the supported cross-platform path.
+- Import currently targets Claude Desktop Cowork, not other Cowork implementations.
 
 ## Privacy and safety
 
-- Authentication is scoped to `claude.ai` and performed through an explicitly selected `AuthProvider`.
-- Cookie plaintext remains inside the authentication layer and is not accepted in chat, CLI arguments, environment variables, workflow plans, logs, reports, or recovery packages.
-- Signed URLs and authentication headers are redacted from diagnostics.
-- Real exports, recovery packages, Cowork state, and user documents must never be committed as fixtures.
-- Only synthetic data under `testdata/sanitized/` is intended for source control.
-- Local Cowork backup/import does not require account binding or cloud synchronization.
-- Import is preceded by validation and a recoverable destination backup; `--force` should be used only for an exact, user-approved target.
+- Keep exports, recovery packages, Cowork data, and Cookie material private.
+- Never commit real data as fixtures or attach it to a public Issue.
+- Cookie plaintext must remain inside the local authentication page or a user-controlled restricted file.
+- Signed URLs and authentication headers are removed from reports.
+- Validate before import; quit Claude Desktop and back up Cowork before mutation.
+- Use `--force` only for an exact destination that the user explicitly approves replacing.
 
-## Platform and integration status
+## Skill and CLI maintenance
 
-| Area | Status |
-| --- | --- |
-| macOS discovery and Cowork workflows | Implemented and tested |
-| Windows adapters | Implemented; real-device validation pending |
-| Linux adapters | Implemented; real-device validation pending |
-| Official Claude export to recovery package | Implemented |
-| Claude Desktop Cowork backup/import | Implemented |
-| Gateway-mode Claude Cowork | Supported as a target data format, not recommended as the rescue Agent |
-| Other Cowork platforms, including OpenWork | Not implemented |
-| Cross-software structured import | Not implemented |
-
-## TODO — Help Wanted
-
-The following gaps need real-world testing or community adapters:
-
-- [ ] **Test fully UI-blocked accounts.** The rescue account used during development can still enter Claude's conversation-management interface; only creating a new conversation or continuing an existing one returns `Your Organization has been disabled`. We have not tested accounts that cannot enter the interface and only show a managed-account notice. Community testing is needed to determine whether known output-file URLs remain downloadable with an authorized session in that state.
-- [ ] **Validate Windows and Linux end to end.** Cross-platform adapters exist, but the complete workflow has currently been tested only on macOS. Windows validation is next; Linux and additional filesystem/browser combinations still need coverage.
-- [ ] **Support other Cowork implementations.** Backup and import currently target Claude Desktop Cowork, not OpenWork or other Cowork-compatible platforms.
-- [ ] **Build cross-software import adapters.** Contributors are invited to map the recovery package's structured Projects, conversations, uploads, outputs, and execution records into other Cowork platforms.
-- [ ] **Reduce reliance on Computer Use.** Browser and desktop orchestration currently benefits substantially from Computer Use. Do not use Gateway-mode Claude Cowork itself as the rescue Agent unless it has a separately configured third-party Computer Use MCP; its native environment does not provide one.
-
-When contributing a platform adapter, keep the recovery ZIP a pure-data format, preserve source-versus-reconstructed file provenance, and never introduce credential material into packages or logs.
-
-## Development and verification
+The Skill lives in [`skills/claude-recoverer/`](skills/claude-recoverer/) and includes its own verified runtime.
 
 ```bash
 npm run check
@@ -247,32 +206,9 @@ npm test
 npm run build:skill
 npm run verify:skill
 npm run release:skill
-npm pack --dry-run
 ```
 
-The offline suite covers authentication boundaries, signed-URL sanitization, pure Node ZIP handling, cross-platform path candidates, isolated Skill reachability, output recovery, Cowork round trips, complete Project-context capture and application, repeat-import idempotence, conflict rollback, cleanup, and public-tree privacy checks.
-
-Repository layout:
-
-```text
-bin/                         Standalone CLI entry point
-src/                         Shared modular core
-libexec/                     Recovery and migration workflows
-scripts/                     Build, verification, and release tooling
-skills/claude-recoverer/     Self-contained Agent Skill and runtime
-test/                        Unit and integration tests
-testdata/sanitized/          Synthetic fixtures safe for source control
-```
-
-## Contributing
-
-Issues, reproducible test reports, sanitized fixtures, platform validation, and import adapters are welcome. Never attach real account exports, Cookies, recovery packages, Cowork databases, private documents, or unredacted signed URLs to a public issue.
-
-Please include the operating system, Node.js version, workflow, redacted command shape, package schema/version, and exact error code in a report. Clearly distinguish original downloaded binaries from reconstructed files.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution checklist,
-[SECURITY.md](SECURITY.md) for private vulnerability reporting, and
-[CHANGELOG.md](CHANGELOG.md) for release history.
+Issues, sanitized reproducible reports, platform validation, and import adapters are welcome. Include the operating system, Node.js version, workflow, redacted command shape, package version, and exact safe error code. See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
@@ -280,4 +216,4 @@ ClaudeRecoverer is released under the [MIT License](LICENSE).
 
 ---
 
-ClaudeRecoverer is a recovery and portability project, not an authentication bypass. It can preserve and migrate only data that exists in an official export, local Cowork state, or endpoints still accessible through the user's authorized session.
+ClaudeRecoverer preserves only official exports, local Cowork state, and resources still available to the user's authorized session.

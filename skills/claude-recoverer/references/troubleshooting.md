@@ -2,6 +2,40 @@
 
 Use read-only checks before opening implementation source.
 
+## ZIP source failures
+
+Pass an official archive with `--export-zip`; do not bypass ZIP safety checks
+with an ad-hoc extractor. `EXPORT_ROOT_NOT_FOUND` means no bounded export root
+was recognized. `EXPORT_ROOT_AMBIGUOUS` means more than one was found.
+`ZIP_PATH_REJECTED`, `ZIP_SYMLINK_REJECTED`, `ZIP_ENCRYPTION_UNSUPPORTED`,
+`ZIP_DUPLICATE_PATH_REJECTED`, `ZIP_HEADER_MISMATCH`, and ZIP limit errors are
+hard safety failures. Preserve the source unchanged and request a clean export.
+Legal local-header ZIP64 size placeholders are resolved from a well-formed
+`0x0001` extra field before comparison with ordinary central-directory sizes.
+`ZIP_HEADER_MISMATCH` therefore means the effective name, flags, method, CRC,
+or sizes still disagree after valid fields are resolved. Do not repair,
+normalize, or repackage an official export ZIP; retain it as the source artifact.
+
+## Destination safety
+
+`PACKAGE_DESTINATION_NOT_EMPTY` includes `suggestedDestination`, `nextActions`,
+and `safeToDelete: false`. Use a new path or `--destination-parent`; never
+delete the reported directory automatically. A `.failed-*` stage is diagnostic
+evidence, not the formal package.
+
+## Cowork discovery states
+
+- `COWORK_INSTALLATION_NOT_FOUND`: no installation candidate was found.
+- `COWORK_NOT_INITIALIZED`: a candidate exists but has no readable spaces index.
+- `COWORK_STATE_INSUFFICIENT`: `spaces.json` exists but no usable template
+  session exists yet.
+- `COWORK_PERMISSION_DENIED`: local state cannot be read.
+- `COWORK_ROOT_INVALID`: an explicit root is missing or not a directory.
+
+Follow the returned stable `nextActions`: start Claude Desktop, create a
+standalone Cowork conversation, create a Project and conversation inside it,
+quit Claude Desktop completely, retry, then provide `--cowork-root` if needed.
+
 ## Authentication providers
 
 - `AUTH_PROVIDER_SELECTION_REQUIRED`: run `auth discover`, present non-secret descriptors, and ask the user to select one.
@@ -18,7 +52,7 @@ Use read-only checks before opening implementation source.
 
 ## Account export
 
-- Missing `conversations.json`: verify the selected export root or extract the ZIP first.
+- Missing `conversations.json`: verify the selected export root or pass the original ZIP directly with `--export-zip`.
 - `ORGANIZATION_ID_REQUIRED`: no reliable Organization candidate was found. Confirm the export root or original ZIP path, then use the already selected AuthProvider and trusted metadata before asking for a UUID.
 - `ORGANIZATION_SELECTION_REQUIRED`: multiple safe candidates remain. Present only Organization IDs, names, and match states, then ask the user to choose; never select the first result.
 - `ORGANIZATION_ID_INVALID`: correct the explicit UUID format. Do not fall back silently to another Organization.

@@ -16,7 +16,7 @@ test("CLI version and help use stable structured output", () => {
   assert.deepEqual(JSON.parse(version.stdout), {
     status: "ok",
     name: "claude-recoverer",
-    version: "0.2.1",
+    version: "0.2.2",
     node: process.version,
   });
   const help = run(["--help", "--json"]);

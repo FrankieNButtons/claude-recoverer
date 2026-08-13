@@ -44,6 +44,7 @@ async function selectedProvider(options) {
     return new CookieFileAuthProvider({
       path: options.cookieFile,
       deleteAfterUse: options.deleteCookieFileAfterUse,
+      deleteCredentialAfterUse: options.deleteCredentialAfterUse,
     });
   }
   if (options.providerId === "remote-cdp") {
@@ -118,6 +119,7 @@ export async function openClaudeSession(options = {}) {
   const session = await provider.authorize({
     timeoutMs: options.timeoutMs,
     userAgent: options.userAgent,
+    userAgentBrowser: options.userAgentBrowser,
   });
   const providerDescriptor = publicDescriptor(provider);
   return {
@@ -148,6 +150,9 @@ export function authProviderOptionsFromArgs(options) {
     providerId: options.authProvider,
     cookieFile: options.cookieFile,
     deleteCookieFileAfterUse: options.deleteCookieFileAfterUse,
+    deleteCredentialAfterUse: options.deleteCredentialAfterUse,
+    userAgent: options.userAgent,
+    userAgentBrowser: options.userAgentBrowser,
     cdpEndpoint: options.cdpEndpoint,
     browserUserDataDir: options.edgeUserDataDir,
     browserExecutable: options.edgeBinary,

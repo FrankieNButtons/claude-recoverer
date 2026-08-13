@@ -83,6 +83,8 @@ function parseArgs(argv) {
     ["--cookie-file", "cookieFile"],
     ["--cdp-endpoint", "cdpEndpoint"],
     ["--timeout-ms", "timeoutMs"],
+    ["--user-agent", "userAgent"],
+    ["--user-agent-browser", "userAgentBrowser"],
   ]);
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -115,6 +117,10 @@ function parseArgs(argv) {
     }
     if (argument === "--delete-cookie-file-after-use") {
       options.deleteCookieFileAfterUse = true;
+      continue;
+    }
+    if (argument === "--delete-credential-after-use") {
+      options.deleteCredentialAfterUse = true;
       continue;
     }
     const property = valueOptions.get(argument);
